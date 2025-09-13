@@ -73,7 +73,7 @@ const FormatChunk = packed struct {
 };
 
 /// post-writergate implementation
-pub const Decoder3 = struct {
+pub const Decoder = struct {
     const Self = @This();
 
     reader: *std.Io.Reader,
@@ -295,12 +295,9 @@ pub const Decoder3 = struct {
     }
 };
 
-pub fn decoder(reader: *std.Io.Reader) !Decoder3 {
-    return Decoder3.init(reader);
-}
-
-pub fn Encoder2(
-    comptime T: type,
+pub fn Encoder(
+    /// data type of samples
+    comptime SampleType: type,
 ) type 
 {
     return struct {
@@ -471,9 +468,9 @@ pub fn encoder(
     writer: *std.Io.Writer,
     sample_rate: usize,
     channels: usize,
-) !Encoder2(T)
+) !Encoder(T)
 {
-    return Encoder2(
+    return Encoder(
         T,
     ).init(
     writer,
@@ -489,7 +486,7 @@ test "pcm(bits=8) sample_rate=22050 channels=1" {
     var rbuf:[1024]u8 = undefined;
     var f_reader = file.reader(&rbuf);
 
-    var wav_decoder = try decoder(&f_reader.interface);
+    var wav_decoder = try Decoder.init(&f_reader.interface);
 
     try expectEqual(@as(usize, 22050), wav_decoder.fmt.sample_rate);
     try expectEqual(@as(usize, 1), wav_decoder.fmt.channels);
@@ -513,7 +510,7 @@ test "pcm(bits=16) sample_rate=44100 channels=2" {
     var rbuf:[1024]u8 = undefined;
     var f_reader = file.reader(&rbuf);
 
-    var wav_decoder = try decoder(&f_reader.interface);
+    var wav_decoder = try Decoder.init(&f_reader.interface);
 
     try expectEqual(@as(usize, 44100), wav_decoder.fmt.sample_rate);
     try expectEqual(@as(usize, 2), wav_decoder.fmt.channels);
@@ -534,7 +531,7 @@ test "pcm(bits=24) sample_rate=48000 channels=1" {
     var rbuf:[1024]u8 = undefined;
     var f_reader = file.reader(&rbuf);
 
-    var wav_decoder = try decoder(&f_reader.interface);
+    var wav_decoder = try Decoder.init(&f_reader.interface);
 
     try expectEqual(@as(usize, 48000), wav_decoder.fmt.sample_rate);
     try expectEqual(@as(usize, 1), wav_decoder.fmt.channels);
@@ -564,7 +561,7 @@ test "pcm(bits=24) sample_rate=44100 channels=2" {
     var rbuf:[1024]u8 = undefined;
     var f_reader = file.reader(&rbuf);
 
-    var wav_decoder = try decoder(&f_reader.interface);
+    var wav_decoder = try Decoder.init(&f_reader.interface);
 
     try expectEqual(@as(usize, 44100), wav_decoder.fmt.sample_rate);
     try expectEqual(@as(usize, 2), wav_decoder.fmt.channels);
@@ -589,7 +586,7 @@ test "ieee_float(bits=32) sample_rate=48000 channels=2" {
 
     var f_reader = file.reader(&rbuf);
 
-    var wav_decoder = try decoder(&f_reader.interface);
+    var wav_decoder = try Decoder.init(&f_reader.interface);
 
     try expectEqual(@as(usize, 48000), wav_decoder.fmt.sample_rate);
     try expectEqual(@as(usize, 2), wav_decoder.fmt.channels);
@@ -611,7 +608,7 @@ test "ieee_float(bits=32) sample_rate=96000 channels=2" {
     var rbuf:[1024]u8 = undefined;
     var f_reader = file.reader(&rbuf);
 
-    var wav_decoder = try decoder(&f_reader.interface);
+    var wav_decoder = try Decoder.init(&f_reader.interface);
 
     try expectEqual(@as(usize, 96000), wav_decoder.fmt.sample_rate);
     try expectEqual(@as(usize, 2), wav_decoder.fmt.channels);
@@ -635,10 +632,13 @@ test "error truncated" {
     var rbuf:[1024]u8 = undefined;
     var f_reader = file.reader(&rbuf);
 
-    var wav_decoder = try decoder(&f_reader.interface);
+    var wav_decoder = try Decoder.init(&f_reader.interface);
 
     var buf: [3000]f32 = undefined;
-    try expectError(error.EndOfStream, wav_decoder.read(f32, &buf));
+    try expectError(
+        error.EndOfStream,
+        wav_decoder.read(f32, &buf),
+    );
 }
 
 test "error data_size too big" {
@@ -648,7 +648,7 @@ test "error data_size too big" {
     var rbuf:[1024]u8 = undefined;
     var f_reader = file.reader(&rbuf);
 
-    var wav_decoder = try decoder(&f_reader.interface);
+    var wav_decoder = try Decoder.init(&f_reader.interface);
 
 
     var buf: [1]u8 = undefined;
@@ -691,7 +691,7 @@ fn testEncodeDecode(comptime T: type, comptime sample_rate: usize) !void {
 
     var read_stream = std.Io.Reader.fixed(@ptrCast(&buf));
 
-    var wav_decoder = try decoder(&read_stream);
+    var wav_decoder = try Decoder.init(&read_stream);
     try expectEqual(sample_rate, wav_decoder.fmt.sample_rate);
     try expectEqual(@as(usize, 1), wav_decoder.fmt.channels);
     try expectEqual(secs * sample_rate, wav_decoder.remaining());
