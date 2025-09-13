@@ -1,3 +1,5 @@
+//! wav encoder and decoder
+
 const std = @import("std");
 const builtin = @import("builtin");
 const sample = @import("sample.zig");
@@ -15,6 +17,7 @@ const FormatCode = enum(u16) {
     _,
 };
 
+/// Encodes the header WAV format chunk
 const FormatChunk = packed struct {
     code: FormatCode,
     channels: u16,
