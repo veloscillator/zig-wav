@@ -48,11 +48,18 @@ const FormatChunk = packed struct {
         return fmt;
     }
 
-    fn validate(self: FormatChunk) !void {
+    fn validate(
+        self: FormatChunk
+    ) !void 
+    {
         switch (self.code) {
             .pcm, .ieee_float, .extensible => {},
             else => {
-                std.log.debug("unsupported format code {x}", .{@intFromEnum(self.code)});
+                std.log.err(
+                    // show the hex code for the enum
+                    "unsupported format code {x}",
+                    .{@intFromEnum(self.code)},
+                );
                 return error.Unsupported;
             },
         }
@@ -476,7 +483,10 @@ pub fn Encoder(
 
 test "pcm(bits=8) sample_rate=22050 channels=1" 
 {
-    var file = try std.fs.cwd().openFile("test/pcm8_22050_mono.wav", .{});
+    var file = try std.fs.cwd().openFile(
+        "test/pcm8_22050_mono.wav",
+        .{},
+    );
     defer file.close();
 
     var rbuf:[1024]u8 = undefined;
@@ -484,14 +494,28 @@ test "pcm(bits=8) sample_rate=22050 channels=1"
 
     var wav_decoder = try Decoder.init(&f_reader.interface);
 
-    try std.testing.expectEqual(@as(usize, 22050), wav_decoder.fmt.sample_rate);
-    try std.testing.expectEqual(@as(usize, 1), wav_decoder.fmt.channels);
-    try std.testing.expectEqual(@as(usize, 8), wav_decoder.fmt.bits);
-    try std.testing.expectEqual(@as(usize, 104676), wav_decoder.remaining());
+    try std.testing.expectEqual(
+        @as(usize, 22050),
+        wav_decoder.fmt.sample_rate,
+    );
+    try std.testing.expectEqual(
+        @as(usize, 1),
+        wav_decoder.fmt.channels,
+    );
+    try std.testing.expectEqual(
+        @as(usize, 8),
+        wav_decoder.fmt.bits,
+    );
+    try std.testing.expectEqual(
+        @as(usize, 104676),
+        wav_decoder.remaining(),
+    );
 
     var buf: [64]f32 = undefined;
-    while (true) {
-        if (try wav_decoder.read(f32, &buf) < buf.len) {
+    while (true) 
+    {
+        if (try wav_decoder.read(f32, &buf) < buf.len) 
+        {
             break;
         }
     }
@@ -501,7 +525,10 @@ test "pcm(bits=16) sample_rate=44100 channels=2"
 {
     const data_len: usize = 312542;
 
-    var file = try std.fs.cwd().openFile("test/pcm16_44100_stereo.wav", .{});
+    var file = try std.fs.cwd().openFile(
+        "test/pcm16_44100_stereo.wav",
+        .{},
+    );
     defer file.close();
 
     var rbuf:[1024]u8 = undefined;
@@ -509,21 +536,42 @@ test "pcm(bits=16) sample_rate=44100 channels=2"
 
     var wav_decoder = try Decoder.init(&f_reader.interface);
 
-    try std.testing.expectEqual(@as(usize, 44100), wav_decoder.fmt.sample_rate);
-    try std.testing.expectEqual(@as(usize, 2), wav_decoder.fmt.channels);
-    try std.testing.expectEqual(@as(usize, data_len), wav_decoder.remaining());
+    try std.testing.expectEqual(
+        @as(usize, 44100),
+        wav_decoder.fmt.sample_rate,
+    );
+    try std.testing.expectEqual(
+        @as(usize, 2),
+        wav_decoder.fmt.channels,
+    );
+    try std.testing.expectEqual(
+        @as(usize, data_len),
+        wav_decoder.remaining(),
+    );
 
     const buf = try std.testing.allocator.alloc(i16, data_len);
     defer std.testing.allocator.free(buf);
 
-    try std.testing.expectEqual(data_len, try wav_decoder.read(i16, buf));
-    try std.testing.expectEqual(@as(usize, 0), try wav_decoder.read(i16, buf));
-    try std.testing.expectEqual(@as(usize, 0), wav_decoder.remaining());
+    try std.testing.expectEqual(
+        data_len,
+        try wav_decoder.read(i16, buf),
+    );
+    try std.testing.expectEqual(
+        @as(usize, 0),
+        try wav_decoder.read(i16, buf),
+    );
+    try std.testing.expectEqual(
+        @as(usize, 0),
+        wav_decoder.remaining(),
+    );
 }
 
 test "pcm(bits=24) sample_rate=48000 channels=1" 
 {
-    var file = try std.fs.cwd().openFile("test/pcm24_48000_mono.wav", .{});
+    var file = try std.fs.cwd().openFile(
+        "test/pcm24_48000_mono.wav",
+        .{},
+    );
     defer file.close();
 
     var rbuf:[1024]u8 = undefined;
@@ -531,30 +579,59 @@ test "pcm(bits=24) sample_rate=48000 channels=1"
 
     var wav_decoder = try Decoder.init(&f_reader.interface);
 
-    try std.testing.expectEqual(@as(usize, 48000), wav_decoder.fmt.sample_rate);
-    try std.testing.expectEqual(@as(usize, 1), wav_decoder.fmt.channels);
-    try std.testing.expectEqual(@as(usize, 24), wav_decoder.fmt.bits);
-    try std.testing.expectEqual(@as(usize, 508800), wav_decoder.remaining());
+    try std.testing.expectEqual(
+        @as(usize, 48000),
+        wav_decoder.fmt.sample_rate,
+    );
+    try std.testing.expectEqual(
+        @as(usize, 1),
+        wav_decoder.fmt.channels,
+    );
+    try std.testing.expectEqual(
+        @as(usize, 24),
+        wav_decoder.fmt.bits,
+    );
+    try std.testing.expectEqual(
+        @as(usize, 508800),
+        wav_decoder.remaining(),
+    );
 
     var buf: [1]f32 = undefined;
     var i: usize = 0;
-    while (i < 1000) : (i += 1) {
-        try std.testing.expectEqual(@as(usize, 1), try wav_decoder.read(f32, &buf));
+    while (i < 1000) 
+        : (i += 1) 
+    {
+        try std.testing.expectEqual(
+            @as(usize, 1),
+            try wav_decoder.read(f32, &buf),
+        );
     }
-    try std.testing.expectEqual(@as(usize, 507800), wav_decoder.remaining());
+    try std.testing.expectEqual(
+        @as(usize, 507800),
+        wav_decoder.remaining(),
+    );
 
-    while (true) {
+    while (true) 
+    {
         const samples_read = try wav_decoder.read(f32, &buf);
-        if (samples_read == 0) {
+
+        if (samples_read == 0) 
+        {
             break;
         }
-        try std.testing.expectEqual(@as(usize, 1), samples_read);
+        try std.testing.expectEqual(
+            @as(usize, 1),
+            samples_read,
+        );
     }
 }
 
 test "pcm(bits=24) sample_rate=44100 channels=2" 
 {
-    var file = try std.fs.cwd().openFile("test/pcm24_44100_stereo.wav", .{});
+    var file = try std.fs.cwd().openFile(
+        "test/pcm24_44100_stereo.wav",
+        .{},
+    );
     defer file.close();
 
     var rbuf:[1024]u8 = undefined;
@@ -562,24 +639,44 @@ test "pcm(bits=24) sample_rate=44100 channels=2"
 
     var wav_decoder = try Decoder.init(&f_reader.interface);
 
-    try std.testing.expectEqual(@as(usize, 44100), wav_decoder.fmt.sample_rate);
-    try std.testing.expectEqual(@as(usize, 2), wav_decoder.fmt.channels);
-    try std.testing.expectEqual(@as(usize, 24), wav_decoder.fmt.bits);
-    try std.testing.expectEqual(@as(usize, 157952), wav_decoder.remaining());
+    try std.testing.expectEqual(
+        @as(usize, 44100),
+        wav_decoder.fmt.sample_rate,
+    );
+    try std.testing.expectEqual(
+        @as(usize, 2),
+        wav_decoder.fmt.channels,
+    );
+    try std.testing.expectEqual(
+        @as(usize, 24),
+        wav_decoder.fmt.bits,
+    );
+    try std.testing.expectEqual(
+        @as(usize, 157952),
+        wav_decoder.remaining()
+    );
 
     var buf: [1]f32 = undefined;
-    while (true) {
+    while (true) 
+    {
         const samples_read = try wav_decoder.read(f32, &buf);
-        if (samples_read == 0) {
+        if (samples_read == 0) 
+        {
             break;
         }
-        try std.testing.expectEqual(@as(usize, 1), samples_read);
+        try std.testing.expectEqual(
+            @as(usize, 1),
+            samples_read,
+        );
     }
 }
 
 test "ieee_float(bits=32) sample_rate=48000 channels=2" 
 {
-    var file = try std.fs.cwd().openFile("test/float32_48000_stereo.wav", .{});
+    var file = try std.fs.cwd().openFile(
+        "test/float32_48000_stereo.wav",
+        .{},
+    );
     defer file.close();
 
     var rbuf:[1024]u8 = undefined;
@@ -588,10 +685,22 @@ test "ieee_float(bits=32) sample_rate=48000 channels=2"
 
     var wav_decoder = try Decoder.init(&f_reader.interface);
 
-    try std.testing.expectEqual(@as(usize, 48000), wav_decoder.fmt.sample_rate);
-    try std.testing.expectEqual(@as(usize, 2), wav_decoder.fmt.channels);
-    try std.testing.expectEqual(@as(usize, 32), wav_decoder.fmt.bits);
-    try std.testing.expectEqual(@as(usize, 592342), wav_decoder.remaining());
+    try std.testing.expectEqual(
+        @as(usize, 48000),
+        wav_decoder.fmt.sample_rate,
+    );
+    try std.testing.expectEqual(
+        @as(usize, 2),
+        wav_decoder.fmt.channels,
+    );
+    try std.testing.expectEqual(
+        @as(usize, 32),
+        wav_decoder.fmt.bits,
+    );
+    try std.testing.expectEqual(
+        @as(usize, 592342),
+        wav_decoder.remaining()
+    );
 
     var buf: [64]f32 = undefined;
     while (true) {
@@ -603,7 +712,10 @@ test "ieee_float(bits=32) sample_rate=48000 channels=2"
 
 test "ieee_float(bits=32) sample_rate=96000 channels=2" 
 {
-    var file = try std.fs.cwd().openFile("test/float32_96000_stereo.wav", .{});
+    var file = try std.fs.cwd().openFile(
+        "test/float32_96000_stereo.wav",
+        .{}
+    );
     defer file.close();
 
     var rbuf:[1024]u8 = undefined;
@@ -611,24 +723,44 @@ test "ieee_float(bits=32) sample_rate=96000 channels=2"
 
     var wav_decoder = try Decoder.init(&f_reader.interface);
 
-    try std.testing.expectEqual(@as(usize, 96000), wav_decoder.fmt.sample_rate);
-    try std.testing.expectEqual(@as(usize, 2), wav_decoder.fmt.channels);
-    try std.testing.expectEqual(@as(usize, 32), wav_decoder.fmt.bits);
-    try std.testing.expectEqual(@as(usize, 67744), wav_decoder.remaining());
+    try std.testing.expectEqual(
+        @as(usize, 96000),
+        wav_decoder.fmt.sample_rate,
+    );
+    try std.testing.expectEqual(
+        @as(usize, 2),
+        wav_decoder.fmt.channels,
+    );
+    try std.testing.expectEqual(
+        @as(usize, 32),
+        wav_decoder.fmt.bits,
+    );
+    try std.testing.expectEqual(
+        @as(usize, 67744),
+        wav_decoder.remaining(),
+    );
 
     var buf: [64]f32 = undefined;
-    while (true) {
-        if (try wav_decoder.read(f32, &buf) < buf.len) {
+    while (true) 
+    {
+        if (try wav_decoder.read(f32, &buf) < buf.len) 
+        {
             break;
         }
     }
 
-    try std.testing.expectEqual(@as(usize, 0), wav_decoder.remaining());
+    try std.testing.expectEqual(
+        @as(usize, 0),
+        wav_decoder.remaining(),
+    );
 }
 
 test "error truncated" 
 {
-    var file = try std.fs.cwd().openFile("test/error-trunc.wav", .{});
+    var file = try std.fs.cwd(
+        ).openFile("test/error-trunc.wav",
+        .{},
+    );
     defer file.close();
 
     var rbuf:[1024]u8 = undefined;
@@ -672,8 +804,10 @@ test "error data_size too big"
     );
 }
 
+/// test encoding and then decoding a file at the specific sample type and
+/// sample rate
 fn test_encode_decode(
-    comptime T: type,
+    comptime SampleType: type,
     comptime sample_rate: usize,
 ) !void 
 {
@@ -684,12 +818,12 @@ fn test_encode_decode(
 
     var buf = try std.testing.allocator.alloc(
         u8,
-        sample_rate * @bitSizeOf(T) / 8 * (secs + 1)
+        sample_rate * @bitSizeOf(SampleType) / 8 * (secs + 1)
     );
     defer std.testing.allocator.free(buf);
 
     var write_stream = std.Io.Writer.fixed(buf);
-    var wav_encoder = try Encoder(T).init(
+    var wav_encoder = try Encoder(SampleType).init(
         &write_stream,
         sample_rate,
         1,
@@ -697,7 +831,9 @@ fn test_encode_decode(
 
     var phase: f32 = 0.0;
     var i: usize = 0;
-    while (i < secs * sample_rate) : (i += 1) {
+    while (i < secs * sample_rate) 
+        : (i += 1) 
+    {
         try wav_encoder.write(f32, &.{std.math.sin(phase)});
         phase += increment;
     }
@@ -739,7 +875,10 @@ fn test_encode_decode(
         phase += increment;
     }
 
-    try std.testing.expectEqual(@as(usize, 0), wav_decoder.remaining());
+    try std.testing.expectEqual(
+        @as(usize, 0),
+        wav_decoder.remaining(),
+    );
 }
 
 test "encode-decode sine" 
