@@ -25,6 +25,7 @@ const FormatChunk = packed struct {
     block_align: u16,
     bits: u16,
 
+    /// parse the format chunk from the reader
     fn parse(
         reader: *std.Io.Reader,
         chunk_size: usize,
@@ -82,16 +83,17 @@ pub const Decoder = struct {
     data_size: usize,
     bytes_read: usize,
 
-    const DecoderError = error{ 
-        EndOfStream,
-        InvalidFileType,
-        InvalidArgument,
-        InvalidSize,
-        InvalidValue,
-        Overflow,
-        Unsupported,
-        ReadFailed,
-    };
+    const DecoderError = (
+        std.Io.Reader.Error
+        || error{ 
+            InvalidFileType,
+            InvalidArgument,
+            InvalidSize,
+            InvalidValue,
+            Overflow,
+            Unsupported,
+        }
+    );
 
     /// Number of samples remaining.
     pub fn remaining(
@@ -191,14 +193,21 @@ pub const Decoder = struct {
             }
         }
 
-        if (fmt == null) {
-            std.log.debug("no fmt chunk present", .{});
+        if (fmt == null) 
+        {
+            std.log.err("no fmt chunk present", .{});
             return error.InvalidFileType;
         }
 
         std.log.info(
             "{}(bits={}) sample_rate={} channels={} size=0x{x}",
-            .{ fmt.?.code, fmt.?.bits, fmt.?.sample_rate, fmt.?.channels, total_size },
+            .{
+                fmt.?.code,
+                fmt.?.bits,
+                fmt.?.sample_rate,
+                fmt.?.channels,
+                total_size,
+            },
         );
 
         const data_start = reader.seek;
@@ -218,13 +227,12 @@ pub const Decoder = struct {
         };
     }
 
-    /// Read samples from stream and converts to type T. Supports PCM
-    /// encoded ints and IEEE float. Multi-channel samples are interleaved:
-    /// samples for time `t` for all channels are written to `t *
-    /// channels`. Thus, `buf.len` must be evenly divisible by `channels`.
+    /// Read samples from stream and converts to type T. Supports PCM encoded
+    /// ints and IEEE float. Multi-channel samples are interleaved: samples for
+    /// time `t` for all channels are written to `t * channels`. Thus,
+    /// `buf.len` must be evenly divisible by `channels`.
     ///
-    /// Errors: InvalidArgument - `buf.len` not evenly divisible
-    /// `channels`.
+    /// Errors: InvalidArgument - `buf.len` not evenly divisible `channels`.
     ///
     /// Returns: number of bytes read. 0 indicates end of stream.
     pub fn read(
@@ -290,11 +298,15 @@ pub const Decoder = struct {
             last_seek = self.reader.seek;
         }
 
-
         return amount_read;
     }
 };
 
+/// construct an "encoder" type, for serializing wav data to the writer
+///
+/// note that both init and finalize take *std.Io.Writer arguments -- this is
+/// because finalize will write the header (which is first in the file) and
+/// requries a writer that points to the top of the stream.
 pub fn Encoder(
     /// data type of samples
     comptime SampleType: type,
@@ -304,14 +316,11 @@ pub fn Encoder(
         const Self = @This();
 
         const Error = (
-            // WriterType.Error 
-            // || SeekableType.SeekError 
-            // || error{ InvalidArgument, Overflow }
-            error{ WriteFailed, InvalidArgument, Overflow, NoSpaceLeft }
+            std.Io.Writer.Error
+            || error{ InvalidArgument, Overflow }
         );
 
         writer: *std.Io.Writer,
-
         fmt: FormatChunk,
         data_size: usize = 0,
 
@@ -320,7 +329,7 @@ pub fn Encoder(
             sample_rate: usize,
             channels: usize,
         ) Error!Self {
-            const bits = switch (T) {
+            const bits = switch (SampleType) {
                 u8 => 8,
                 i16 => 16,
                 i24 => 24,
@@ -357,7 +366,7 @@ pub fn Encoder(
             var self = Self{
                 .writer = writer,
                 .fmt = .{
-                    .code = switch (T) {
+                    .code = switch (SampleType) {
                         u8, i16, i24 => .pcm,
                         f32 => .ieee_float,
                         else => @compileError(bad_type_message),
@@ -384,17 +393,17 @@ pub fn Encoder(
             buf: []const S,
         ) Error!void 
         {
-            switch (T) {
+            switch (SampleType) {
                 u8, i16, i24, => {
                     for (buf) 
                         |x| 
                     {
                         try self.writer.writeInt(
-                            T,
-                            sample.convert( T, x),
+                            SampleType,
+                            sample.convert( SampleType, x),
                             .little,
                         );
-                        self.data_size += @bitSizeOf(T) / 8;
+                        self.data_size += @bitSizeOf(SampleType) / 8;
                     }
                 },
                 f32 => {
@@ -403,7 +412,7 @@ pub fn Encoder(
                     {
                         const f: f32 = sample.convert(f32, x);
                         try self.writer.writeAll(std.mem.asBytes(&f));
-                        self.data_size += @bitSizeOf(T) / 8;
+                        self.data_size += @bitSizeOf(SampleType) / 8;
                     }
                 },
                 else => @compileError(bad_type_message),
