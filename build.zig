@@ -33,11 +33,17 @@ pub fn build(b: *std.Build) void {
 
     const test_wav = b.addTest(
         .{
+            .name = "test_wav",
             .root_module = mod_wav,
             .filters = &.{ test_filter },
         },
     );
-    test_step.dependOn(&test_wav.step);
+    // install test binary for console debugging
+    const install_test_bin = b.addInstallArtifact(
+        test_wav, 
+        .{}
+    );
+    test_step.dependOn(&install_test_bin.step);
 
     check_step.dependOn(test_step);
 }
