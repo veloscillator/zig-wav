@@ -8,6 +8,14 @@ const bad_type_message = (
     "sample type must be u8, i16, i24, or f32"
 );
 
+/// return the size of a slice in bytes
+fn slice_sizeof_bytes(
+    slice: anytype,
+) usize
+{
+    return std.mem.sliceAsBytes(slice).len;
+}
+
 const FormatCode = enum(u16) {
     pcm = 1,
     ieee_float = 3,
@@ -150,9 +158,10 @@ pub const Decoder = struct {
         var bytes_read:usize = 0;
 
         var chunk_id: [4]u8 = undefined;
+        const chunk_id_size_bytes = std.mem.sliceAsBytes(&chunk_id).len;
 
         try reader.readSliceAll(&chunk_id);
-        bytes_read += chunk_id.len;
+        bytes_read += chunk_id_size_bytes;
 
         if (!std.mem.eql(u8, "RIFF", &chunk_id)) 
         {
@@ -168,7 +177,7 @@ pub const Decoder = struct {
         bytes_read += @sizeOf(u32);
 
         try reader.readSliceAll(&chunk_id);
-        bytes_read += chunk_id.len;
+        bytes_read += chunk_id_size_bytes;
 
         if (!std.mem.eql(u8, "WAVE", &chunk_id)) {
             std.log.debug("not a WAVE file", .{});
@@ -183,9 +192,9 @@ pub const Decoder = struct {
         while (true) 
         {
             try reader.readSliceAll(&chunk_id);
-            bytes_read += chunk_id.len;
+            bytes_read += chunk_id_size_bytes;
             const chunk_size_bytes:usize = @intCast(
-                try reader.takeInt(
+                try reader.takent(
                     u32,
                     .little,
                 )
@@ -206,17 +215,27 @@ pub const Decoder = struct {
                 );
                 bytes_read += chunk_size_bytes;
 
-                try maybe_fmt.?.validate();
+                if (maybe_fmt)
+                    |fmt|
+                {
+                    try fmt.validate();
+
+                    const bytes_per_sample = (
+                        fmt.block_align / fmt.channels
+                    );
+                    if (bytes_per_sample * 8 != fmt.bits_per_sample) 
+                    {
+                        return error.Unsupported;
+                    }
+                }
+                else 
+                {
+                    unreachable;
+                }
+
                 std.debug.print("\nfmt validated\n", .{});
 
                 // TODO Support 32-bit aligned i24 blocks.
-                const bytes_per_sample = (
-                    maybe_fmt.?.block_align / maybe_fmt.?.channels
-                );
-                if (bytes_per_sample * 8 != maybe_fmt.?.bits_per_sample) 
-                {
-                    return error.Unsupported;
-                }
             } 
             else if (std.mem.eql(u8, "data", &chunk_id)) 
             {
@@ -226,6 +245,7 @@ pub const Decoder = struct {
             } 
             else 
             {
+                std.debug.print("Skipping chunk: {s}\n", .{chunk_id});
                 try reader.discardAll(chunk_size_bytes);
                 bytes_read += chunk_size_bytes;
             }
@@ -325,7 +345,7 @@ pub const Decoder = struct {
             const dst_buf = buf[0..samples_to_read];
             try self.reader.readSliceAll(@ptrCast(dst_buf));
             const samples_read_this_time = dst_buf.len;
-            self.bytes_read += samples_read_this_time * @sizeOf(SourceSampleType);
+            self.bytes_read += slice_sizeof_bytes(dst_buf);
             std.debug.print(
                 "blorp dst: {d} samples_read_this_time: {d}\n",
                 .{dst_buf.len, samples_read_this_time}
@@ -364,9 +384,8 @@ pub const Decoder = struct {
             }
 
             samples_read += samples_read_on_this_loop;
+            self.bytes_read += slice_sizeof_bytes(src_buffer);
         }
-
-        self.bytes_read += @sizeOf(SourceSampleType) * samples_read;
 
         return samples_read;
     }
