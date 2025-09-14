@@ -4,6 +4,12 @@ pub fn build(b: *std.Build) void {
     const target = b.standardTargetOptions(.{});
     const optimize = b.standardOptimizeOption(.{});
 
+    const test_filter = b.option(
+        []const u8,
+        "test-filter",
+        "filter for tests to run",
+    ) orelse &.{};
+
     // for zls
     const check_step = b.step(
         "check",
@@ -28,6 +34,7 @@ pub fn build(b: *std.Build) void {
     const test_wav = b.addTest(
         .{
             .root_module = mod_wav,
+            .filters = &.{ test_filter },
         },
     );
     test_step.dependOn(&test_wav.step);
