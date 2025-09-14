@@ -408,13 +408,15 @@ pub fn Encoder(
             sample_rate: usize,
             channels: usize,
         ) Error!Self {
-            const bits = switch (SampleType) {
-                u8 => 8,
-                i16 => 16,
-                i24 => 24,
-                f32 => 32,
-                else => @compileError(bad_type_message),
-            };
+            const bits = (
+                switch (SampleType) {
+                    u8 => 8,
+                    i16 => 16,
+                    i24 => 24,
+                    f32 => 32,
+                    else => @compileError(bad_type_message),
+                }
+            );
 
             if (sample_rate == 0 or sample_rate > std.math.maxInt(u32)) 
             {
