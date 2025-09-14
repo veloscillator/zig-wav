@@ -15,29 +15,28 @@ Simple, efficient wav decoding + encoding in Zig.
 
 ## Usage
 
-`zig-wav` may require a recent nightly build of Zig.
+This fork of `zig-wav` requires zig 0.15.1.
 
 Add `zig-wav` to your `build.zig.zon`:
-```zig
-.{
-    .name = "your-project",
-    .version = "0.0.1",
-    .dependencies = .{
-        .wav = .{
-            .url = "https://github.com/veloscillator/zig-wav/archive/<LATEST GIT COMMIT ID>.tar.gz",
-            .hash = "<SHA2 HASH>",
-        }
-    },
-}
+```bash
+zig fetch --save "git+https://github.com/ssteinbach/zig-wav.git"
 ```
-`zig build` will tell you the right sha2 if you guess wrong.
 
 Add to your `build.zig`:
 ```zig
-const wav_mod = b.dependency("wav", .{ .target = target, .optimize = optimize }).module("wav");
-exe.addModule("wav", "wav_mod");
+    const wav_dep = b.dependency(
+        "zig_wav",
+        .{
+            .target = options.target,
+            .optimize = options.optimize,
+        },
+    ).module("wav");
+
+    // ... to expose the import to your module
+    my_module.addImport("wav", wav_dep);
 ```
 
+See the unit tests for example code.
 
 ### Decoding
 
@@ -45,17 +44,22 @@ exe.addModule("wav", "wav_mod");
 const std = @import("std");
 const wav = @import("wav");
 
-pub fn main() !void {
+pub fn main(
+) !void 
+{
     var file = try std.fs.cwd().openFile("boom.wav", .{});
     defer file.close();
 
-    var buf_reader = std.io.bufferedReader(file.reader());
-    var decoder = try wav.decoder(buf_reader.reader());
+    var rbuf:[1024]u8 = undefined;
+    var f_reader = file.reader(&rbuf);
+
+    var wav_decoder = try Decoder.init(&f_reader.interface);
 
     var data: [64]f32 = undefined;
-    while (true) {
+    while (true) 
+    {
         // Read samples as f32. Channels are interleaved.
-        const samples_read = try decoder.read(f32, &data);
+        const samples_read = try wav_decoder.read(f32, &data);
 
         // < ------ Do something with samples in data. ------ >
 
@@ -73,7 +77,9 @@ const std = @import("std");
 const wav = @import("wav");
 
 /// Generate mono wav file that plays 10 second sine wave.
-pub fn main() !void {
+pub fn main(
+) !void 
+{
     var gpa = std.heap.GeneralPurposeAllocator(.{}){};
     defer _ = gpa.deinit();
     const alloc = gpa.allocator();
