@@ -21,10 +21,12 @@ const FormatCode = enum(u16) {
 const FormatChunk = packed struct {
     code: FormatCode,
     channels: u16,
+    /// samples per second
     sample_rate: u32,
     bytes_per_second: u32,
     block_align: u16,
-    bits: u16,
+    /// bits per sample
+    bits_per_sample: u16,
 
     /// parse the format chunk from the reader
     fn parse(
@@ -32,18 +34,19 @@ const FormatChunk = packed struct {
         chunk_size: usize,
     ) !FormatChunk 
     {
+        std.debug.print("chunk: {d} fmt: {d}\n", .{chunk_size, @sizeOf(FormatChunk)});
         if (chunk_size < @sizeOf(FormatChunk)) {
             return error.InvalidSize;
         }
 
-        const fmt = try reader.takeStruct(
+        // peek reads the struct but does not advance the seek -- because the
+        // struct can be (is) smaller than the chunk size, this advances the
+        // seek by the chunk_size rather than the struct size
+        const fmt = try reader.peekStruct(
             FormatChunk,
             .little,
         );
-
-        if (chunk_size > @sizeOf(FormatChunk)) {
-            reader.toss(chunk_size - @sizeOf(FormatChunk));
-        }
+        try reader.discardAll(chunk_size);
 
         return fmt;
     }
@@ -66,15 +69,15 @@ const FormatChunk = packed struct {
         if (self.channels == 0) {
             return error.InvalidValue;
         }
-        switch (self.bits) {
+        switch (self.bits_per_sample) {
             0 => return error.InvalidValue,
             8, 16, 24, 32 => {},
             else => {
-                std.log.debug("unsupported bits per sample {}", .{self.bits});
+                std.log.debug("unsupported bits per sample {}", .{self.bits_per_sample});
                 return error.Unsupported;
             },
         }
-        if (self.bytes_per_second != self.bits / 8 * self.sample_rate * self.channels) {
+        if (self.bytes_per_second != self.bits_per_sample / 8 * self.sample_rate * self.channels) {
             std.log.debug("invalid bytes_per_second", .{});
             return error.InvalidValue;
         }
@@ -87,8 +90,10 @@ pub const Decoder = struct {
 
     reader: *std.Io.Reader,
     fmt: FormatChunk,
-    data_start: usize,
-    data_size: usize,
+    /// start position of data chunk in bytes
+    data_start_bytes: usize,
+    /// bytes in the data chunk
+    data_size_bytes: usize,
     bytes_read: usize,
 
     /// Errors produced by this struct
@@ -105,19 +110,32 @@ pub const Decoder = struct {
     );
 
     /// Number of samples remaining.
-    pub fn remaining(
+    pub fn remaining_samples(
         self: Self,
     ) usize 
     {
-        const sample_size = self.fmt.bits / 8;
+        const bytes_per_sample = self.fmt.bits_per_sample / 8;
+        std.debug.print(
+            "size {d} start {d} bytes_read {d}\n",
+            .{
+                self.data_size_bytes,
+                self.data_start_bytes,
+                self.bytes_read,
+            },
+        );
         const bytes_remaining = (
-            self.data_size 
-            + self.data_start 
+            self.data_size_bytes 
+            + self.data_start_bytes 
             - self.bytes_read
         );
 
-        std.debug.assert(bytes_remaining % sample_size == 0);
-        return bytes_remaining / sample_size;
+        std.debug.print(
+            "remaining bytes: {d} bytes_per_sample: {d}\n",
+            .{bytes_remaining, bytes_per_sample},
+        );
+
+        std.debug.assert(bytes_remaining % bytes_per_sample == 0);
+        return bytes_remaining / bytes_per_sample;
     }
 
     /// Parse and validate headers/metadata. Prepare to read samples.
@@ -129,12 +147,12 @@ pub const Decoder = struct {
             builtin.target.cpu.arch.endian() == .little
         );
 
+        var bytes_read:usize = 0;
+
         var chunk_id: [4]u8 = undefined;
 
-        {
-            try reader.readSliceAll(&chunk_id);
-            std.debug.assert(reader.seek == 4);
-        }
+        try reader.readSliceAll(&chunk_id);
+        bytes_read += chunk_id.len;
 
         if (!std.mem.eql(u8, "RIFF", &chunk_id)) 
         {
@@ -147,41 +165,55 @@ pub const Decoder = struct {
             try reader.takeInt(u32, .little),
             8
         );
+        bytes_read += @sizeOf(u32);
 
         try reader.readSliceAll(&chunk_id);
+        bytes_read += chunk_id.len;
 
         if (!std.mem.eql(u8, "WAVE", &chunk_id)) {
             std.log.debug("not a WAVE file", .{});
             return error.InvalidFileType;
         }
 
+        std.debug.print(" \n~~start~~\n", .{});
+
         // Iterate through chunks. Require fmt and data.
-        var fmt: ?FormatChunk = null;
-        var data_size: usize = 0; // Bytes in data chunk.
-        var chunk_size: usize = 0;
+        var maybe_fmt: ?FormatChunk = null;
+        var data_size_bytes: usize = 0; // Bytes in data chunk.
         while (true) 
         {
             try reader.readSliceAll(&chunk_id);
-            chunk_size = @intCast(
+            bytes_read += chunk_id.len;
+            const chunk_size_bytes:usize = @intCast(
                 try reader.takeInt(
                     u32,
                     .little,
                 )
             );
+            bytes_read += @sizeOf(u32);
+            std.debug.print(
+                "1. chunk size: {d} chunk: {s}\n",
+                .{ chunk_size_bytes, chunk_id }
+            );
 
             if (std.mem.eql(u8, "fmt ", &chunk_id)) 
             {
-                fmt = try FormatChunk.parse(
+                std.debug.print("\nfound fmt\n", .{});
+
+                maybe_fmt = try FormatChunk.parse(
                     reader,
-                    chunk_size,
+                    chunk_size_bytes,
                 );
-                try fmt.?.validate();
+                bytes_read += chunk_size_bytes;
+
+                try maybe_fmt.?.validate();
+                std.debug.print("\nfmt validated\n", .{});
 
                 // TODO Support 32-bit aligned i24 blocks.
                 const bytes_per_sample = (
-                    fmt.?.block_align / fmt.?.channels
+                    maybe_fmt.?.block_align / maybe_fmt.?.channels
                 );
-                if (bytes_per_sample * 8 != fmt.?.bits) 
+                if (bytes_per_sample * 8 != maybe_fmt.?.bits_per_sample) 
                 {
                     return error.Unsupported;
                 }
@@ -189,49 +221,50 @@ pub const Decoder = struct {
             else if (std.mem.eql(u8, "data", &chunk_id)) 
             {
                 // Expect data chunk to be last.
-                data_size = chunk_size;
+                data_size_bytes = chunk_size_bytes;
                 break;
             } 
             else 
             {
-                std.log.info(
-                    "skipping unrecognized chunk {s}",
-                    .{chunk_id},
-                );
-                reader.toss(chunk_size);
+                try reader.discardAll(chunk_size_bytes);
+                bytes_read += chunk_size_bytes;
             }
         }
 
-        if (fmt == null) 
+        std.debug.print("----\n", .{});
+
+        if (maybe_fmt == null) 
         {
             std.log.err("no fmt chunk present", .{});
             return error.InvalidFileType;
         }
 
+        const fmt = maybe_fmt.?;
+
         std.log.info(
             "{}(bits={}) sample_rate={} channels={} size=0x{x}",
             .{
-                fmt.?.code,
-                fmt.?.bits,
-                fmt.?.sample_rate,
-                fmt.?.channels,
+                fmt.code,
+                fmt.bits_per_sample,
+                fmt.sample_rate,
+                fmt.channels,
                 total_size,
             },
         );
 
-        const data_start = reader.seek;
-        if (data_start + data_size > total_size) {
+        const data_start = bytes_read;
+        if (data_start + data_size_bytes > total_size) {
             return error.InvalidSize;
         }
-        if (data_size % (fmt.?.channels * fmt.?.bits / 8) != 0) {
+        if (data_size_bytes % (fmt.channels * fmt.bits_per_sample / 8) != 0) {
             return error.InvalidSize;
         }
 
         return .{
             .reader = reader,
-            .fmt = fmt.?,
-            .data_start = data_start,
-            .data_size = data_size,
+            .fmt = fmt,
+            .data_start_bytes = data_start,
+            .data_size_bytes = data_size_bytes,
             .bytes_read = reader.seek,
         };
     }
@@ -251,14 +284,14 @@ pub const Decoder = struct {
     ) DecoderError!usize 
     {
         return switch (self.fmt.code) {
-            .pcm => switch (self.fmt.bits) {
+            .pcm => switch (self.fmt.bits_per_sample) {
                 8 => self._read_and_convert(u8, T, buf),
                 16 => self._read_and_convert(i16, T, buf),
                 24 => self._read_and_convert(i24, T, buf),
                 32 => self._read_and_convert(i32, T, buf),
                 else => std.debug.panic(
                     "invalid decoder state, unexpected fmt bits {}",
-                    .{self.fmt.bits},
+                    .{self.fmt.bits_per_sample},
                 ),
             },
             .ieee_float => self._read_and_convert(f32, T, buf),
@@ -273,43 +306,80 @@ pub const Decoder = struct {
     fn _read_and_convert(
         self: *Self,
         /// read a buffer of type S from the reader
-        comptime S: type,
+        comptime SourceSampleType: type,
         /// convert to type T
-        comptime T: type,
-        /// fill this buffer
-        buf: []T,
+        comptime DestinationSampleType: type,
+        /// fill this buffer -- if longer than the remaining samples, will only
+        /// read as many samples as are remaining
+        buf: []DestinationSampleType,
     ) DecoderError!usize 
     {
-        const file_limit = @min(buf.len, self.remaining());
+        const samples_to_read = @min(buf.len, self.remaining_samples());
+        std.debug.print(
+            "buf.len: {d}, remain: {d} limit: {d}\n",
+            .{ buf.len, self.remaining_samples(), samples_to_read },
+        );
+
+        if (SourceSampleType == DestinationSampleType) 
+        {
+            const dst_buf = buf[0..samples_to_read];
+            try self.reader.readSliceAll(@ptrCast(dst_buf));
+            const samples_read_this_time = dst_buf.len;
+            self.bytes_read += samples_read_this_time * @sizeOf(SourceSampleType);
+            std.debug.print(
+                "blorp dst: {d} samples_read_this_time: {d}\n",
+                .{dst_buf.len, samples_read_this_time}
+            );
+            return samples_read_this_time;
+        }
 
         // buffer to read data into
         const chunk_size = 1024;
-        var src_buffer:[chunk_size]S = undefined;
+        var src_array:[chunk_size]SourceSampleType = undefined;
+        var src_buffer:[]SourceSampleType = &src_array;
 
         // read each chunk and convert its contents
-        var amount_read:usize = 0;
-        var last_seek = self.reader.seek;
-        while (amount_read < file_limit)
+        var samples_read:usize = 0;
+        while (samples_read < samples_to_read)
         {
-            // read into the source type
-            try self.reader.readSliceAll(
-                @ptrCast(&src_buffer),
+            const samples_read_on_this_loop = (
+                @min(chunk_size, samples_to_read - samples_read)
             );
 
-            // ...convert and write into the destination buffer
-            for (src_buffer, 0..)
-                |src_val, ind|
+            // narrow buffer as needed
+            src_buffer = src_buffer[0..samples_read_on_this_loop];
+
+            // read into the source buffer
+            try self.reader.readSliceAll(@ptrCast(src_buffer));
+
+            // ...convert to destination type and write into the destination
+            // buffer
+            for (src_buffer, buf[buf.len - src_buffer.len..])
+                |src_val, *tgt_val|
             {
-                buf[ind + amount_read] = sample.convert(T, src_val);
+                tgt_val.* = sample.convert(
+                    DestinationSampleType,
+                    src_val
+                );
             }
 
-            amount_read += (self.reader.seek - last_seek);
-            last_seek = self.reader.seek;
+            samples_read += samples_read_on_this_loop;
         }
 
-        return amount_read;
+        self.bytes_read += @sizeOf(SourceSampleType) * samples_read;
+
+        return samples_read;
     }
 };
+
+// WavEncoder - serialize a header + samples to a writer.  must know number (but
+//           not content) of samples up front so that header can be serialized.
+//
+// WavHeaderWriter
+// RawSampleEncoder -- Serializes samples to a buffer
+//
+// RecordingEncoder - header then raw sample then update header
+//
 
 /// construct an "encoder" type, for serializing wav data to the writer
 ///
@@ -384,7 +454,7 @@ pub fn Encoder(
                     .sample_rate = @intCast(sample_rate),
                     .bytes_per_second = @intCast(bytes_per_second),
                     .block_align = @intCast(channels * bits / 8),
-                    .bits = @intCast(bits),
+                    .bits_per_sample = @intCast(bits),
                 },
             };
 
@@ -483,6 +553,9 @@ pub fn Encoder(
 
 test "pcm(bits=8) sample_rate=22050 channels=1" 
 {
+    std.debug.print("~~~~\n~~~hallo\n", .{});
+
+    // @TODO: use the build to find the test data
     var file = try std.fs.cwd().openFile(
         "test/pcm8_22050_mono.wav",
         .{},
@@ -504,11 +577,11 @@ test "pcm(bits=8) sample_rate=22050 channels=1"
     );
     try std.testing.expectEqual(
         @as(usize, 8),
-        wav_decoder.fmt.bits,
+        wav_decoder.fmt.bits_per_sample,
     );
     try std.testing.expectEqual(
         @as(usize, 104676),
-        wav_decoder.remaining(),
+        wav_decoder.remaining_samples(),
     );
 
     var buf: [64]f32 = undefined;
@@ -544,25 +617,40 @@ test "pcm(bits=16) sample_rate=44100 channels=2"
         @as(usize, 2),
         wav_decoder.fmt.channels,
     );
+
     try std.testing.expectEqual(
         @as(usize, data_len),
-        wav_decoder.remaining(),
+        wav_decoder.remaining_samples(),
+    );
+    try std.testing.expectEqual(
+        .pcm, 
+        wav_decoder.fmt.code
+    );
+    try std.testing.expectEqual(
+        16, 
+        wav_decoder.fmt.bits_per_sample,
     );
 
     const buf = try std.testing.allocator.alloc(i16, data_len);
     defer std.testing.allocator.free(buf);
 
+    std.debug.print("first read\n", .{});
     try std.testing.expectEqual(
         data_len,
         try wav_decoder.read(i16, buf),
     );
     try std.testing.expectEqual(
+        0,
+        wav_decoder.remaining_samples(),
+    );
+    std.debug.print("second read\n", .{});
+    try std.testing.expectEqual(
         @as(usize, 0),
         try wav_decoder.read(i16, buf),
     );
     try std.testing.expectEqual(
         @as(usize, 0),
-        wav_decoder.remaining(),
+        wav_decoder.remaining_samples(),
     );
 }
 
@@ -589,11 +677,13 @@ test "pcm(bits=24) sample_rate=48000 channels=1"
     );
     try std.testing.expectEqual(
         @as(usize, 24),
-        wav_decoder.fmt.bits,
+        wav_decoder.fmt.bits_per_sample,
     );
+    try std.testing.expect(f_reader.atEnd() == false);
+    std.debug.print("reader: {d} + end: {d}\n", .{f_reader.pos, try f_reader.getSize()});
     try std.testing.expectEqual(
         @as(usize, 508800),
-        wav_decoder.remaining(),
+        wav_decoder.remaining_samples(),
     );
 
     var buf: [1]f32 = undefined;
@@ -608,7 +698,7 @@ test "pcm(bits=24) sample_rate=48000 channels=1"
     }
     try std.testing.expectEqual(
         @as(usize, 507800),
-        wav_decoder.remaining(),
+        wav_decoder.remaining_samples(),
     );
 
     while (true) 
@@ -649,11 +739,11 @@ test "pcm(bits=24) sample_rate=44100 channels=2"
     );
     try std.testing.expectEqual(
         @as(usize, 24),
-        wav_decoder.fmt.bits,
+        wav_decoder.fmt.bits_per_sample,
     );
     try std.testing.expectEqual(
         @as(usize, 157952),
-        wav_decoder.remaining()
+        wav_decoder.remaining_samples()
     );
 
     var buf: [1]f32 = undefined;
@@ -695,11 +785,11 @@ test "ieee_float(bits=32) sample_rate=48000 channels=2"
     );
     try std.testing.expectEqual(
         @as(usize, 32),
-        wav_decoder.fmt.bits,
+        wav_decoder.fmt.bits_per_sample,
     );
     try std.testing.expectEqual(
         @as(usize, 592342),
-        wav_decoder.remaining()
+        wav_decoder.remaining_samples()
     );
 
     var buf: [64]f32 = undefined;
@@ -733,11 +823,11 @@ test "ieee_float(bits=32) sample_rate=96000 channels=2"
     );
     try std.testing.expectEqual(
         @as(usize, 32),
-        wav_decoder.fmt.bits,
+        wav_decoder.fmt.bits_per_sample,
     );
     try std.testing.expectEqual(
         @as(usize, 67744),
-        wav_decoder.remaining(),
+        wav_decoder.remaining_samples(),
     );
 
     var buf: [64]f32 = undefined;
@@ -751,7 +841,7 @@ test "ieee_float(bits=32) sample_rate=96000 channels=2"
 
     try std.testing.expectEqual(
         @as(usize, 0),
-        wav_decoder.remaining(),
+        wav_decoder.remaining_samples(),
     );
 }
 
@@ -854,7 +944,7 @@ fn test_encode_decode(
     );
     try std.testing.expectEqual(
         secs * sample_rate,
-        wav_decoder.remaining(),
+        wav_decoder.remaining_samples(),
     );
 
     phase = 0.0;
@@ -877,7 +967,7 @@ fn test_encode_decode(
 
     try std.testing.expectEqual(
         @as(usize, 0),
-        wav_decoder.remaining(),
+        wav_decoder.remaining_samples(),
     );
 }
 
@@ -886,4 +976,76 @@ test "encode-decode sine"
     try test_encode_decode(f32, 44100);
     try test_encode_decode(i24, 48000);
     try test_encode_decode(i16, 44100);
+}
+
+/// Naive sine with pitch 440Hz.
+fn generate_sine(
+    sample_rate: f32,
+    data: []f32,
+) void 
+{
+    const radians_per_sec: f32 = 440.0 * 2.0 * std.math.pi;
+    var i: usize = 0;
+    while (i < data.len) 
+        : (i += 1) 
+    {
+        data[i] = (
+            0.5 
+            * std.math.sin(
+                @as(f32, @floatFromInt(i)) * radians_per_sec / sample_rate
+            )
+        );
+    }
+}
+
+test "sine example test"
+{
+    const tmpdir = std.testing.tmpDir(.{});
+
+    // for general usage
+    // var gpa = std.heap.GeneralPurposeAllocator(.{}){};
+    // defer _ = gpa.deinit();
+    // const alloc = gpa.allocator();
+
+    // for testsing
+    const alloc = std.testing.allocator;
+
+    var file = try tmpdir.dir.createFile(
+        "givemeasine.wav",
+        .{}
+    );
+    defer file.close();
+
+    const sample_rate: usize = 44100;
+    const num_channels: usize = 1;
+    
+    const data = try alloc.alloc(f32, 10 * sample_rate);
+    defer alloc.free(data);
+
+    generate_sine(
+        @as(f32, @floatFromInt(sample_rate)),
+        data,
+    );
+
+    var buf:[1024]u8 = undefined;
+    var f_writer = file.writer(&buf);
+
+    // Write out samples as 16-bit PCM int.
+    var encoder = try Encoder(i16).init(
+        &f_writer.interface,
+        sample_rate,
+        num_channels,
+    );
+    try encoder.write(f32, data);
+
+    // Don't forget to finalize after you're done writing.
+    try f_writer.seekTo(0);
+    try encoder.finalize(&f_writer.interface); 
+
+    const outpath = try tmpdir.dir.realpath(
+        "givemeasine.wav",
+        &buf,
+    );
+
+    std.debug.print("Wrote: {s}\n", .{ outpath });
 }
