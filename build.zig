@@ -44,6 +44,8 @@ pub fn build(b: *std.Build) void {
         .{}
     );
     test_step.dependOn(&install_test_bin.step);
+    const run_test_wav = b.addRunArtifact(test_wav);
+    test_step.dependOn(&run_test_wav.step);
 
     check_step.dependOn(test_step);
 }
