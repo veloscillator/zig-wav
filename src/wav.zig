@@ -26,7 +26,7 @@ const FormatCode = enum(u16) {
 };
 
 /// Encodes the header WAV format chunk
-const FormatChunk = packed struct {
+const FormatInfo = packed struct {
     code: FormatCode,
     channels: u16,
     /// samples per second
@@ -40,10 +40,10 @@ const FormatChunk = packed struct {
     fn parse(
         reader: *std.Io.Reader,
         chunk_size: usize,
-    ) !FormatChunk 
+    ) !FormatInfo 
     {
         std.debug.print("chunk: {d} fmt: {d}\n", .{chunk_size, @sizeOf(FormatChunk)});
-        if (chunk_size < @sizeOf(FormatChunk)) {
+        if (chunk_size < @sizeOf(FormatInfo)) {
             return error.InvalidSize;
         }
 
@@ -51,7 +51,7 @@ const FormatChunk = packed struct {
         // struct can be (is) smaller than the chunk size, this advances the
         // seek by the chunk_size rather than the struct size
         const fmt = try reader.peekStruct(
-            FormatChunk,
+            FormatInfo,
             .little,
         );
         try reader.discardAll(chunk_size);
@@ -60,7 +60,7 @@ const FormatChunk = packed struct {
     }
 
     fn validate(
-        self: FormatChunk
+        self: FormatInfo
     ) !void 
     {
         switch (self.code) {
@@ -97,12 +97,12 @@ pub const Decoder = struct {
     const Self = @This();
 
     reader: *std.Io.Reader,
-    fmt: FormatChunk,
     /// start position of data chunk in bytes
     data_start_bytes: usize,
     /// bytes in the data chunk
     data_size_bytes: usize,
     bytes_read: usize,
+    fmt: FormatInfo,
 
     /// Errors produced by this struct
     const DecoderError = (
@@ -187,7 +187,7 @@ pub const Decoder = struct {
         std.debug.print(" \n~~start~~\n", .{});
 
         // Iterate through chunks. Require fmt and data.
-        var maybe_fmt: ?FormatChunk = null;
+        var maybe_fmt: ?FormatInfo = null;
         var data_size_bytes: usize = 0; // Bytes in data chunk.
         while (true) 
         {
@@ -209,7 +209,7 @@ pub const Decoder = struct {
             {
                 std.debug.print("\nfound fmt\n", .{});
 
-                maybe_fmt = try FormatChunk.parse(
+                maybe_fmt = try FormatInfo.parse(
                     reader,
                     chunk_size_bytes,
                 );
@@ -419,7 +419,7 @@ pub fn Encoder(
         );
 
         writer: *std.Io.Writer,
-        fmt: FormatChunk,
+        fmt: FormatInfo,
         data_size: usize = 0,
 
         pub fn init(
