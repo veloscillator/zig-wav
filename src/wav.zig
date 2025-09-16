@@ -1195,19 +1195,19 @@ test "encode-decode sine"
 fn generate_sine(
     comptime SampleType: type,
     sample_rate: SampleType,
-    data: []SampleType,
+    sample_buf: []SampleType,
 ) void 
 {
-    const radians_per_sec: SampleType = 440.0 * 2.0 * std.math.pi;
-    var i: usize = 0;
-    while (i < data.len) 
-        : (i += 1) 
+    const pitch = 440;
+    const radians_per_sec: SampleType = pitch * 2.0 * std.math.pi;
+
+    for (sample_buf, 0..)
+        |*new_sample, i|
     {
-        data[i] = (
+        const ind_as_f: SampleType = @floatFromInt(i);
+        new_sample.* = (
             0.5 
-            * std.math.sin(
-                @as(SampleType, @floatFromInt(i)) * radians_per_sec / sample_rate,
-            )
+            * std.math.sin(ind_as_f * radians_per_sec / sample_rate)
         );
     }
 }
