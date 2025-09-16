@@ -460,7 +460,6 @@ pub fn Encoder(
         samples_written: usize = 0,
 
         pub fn init(
-            writer: *std.Io.Writer,
             sample_rate: usize,
             channels: usize,
         ) Error!@This() 
@@ -503,7 +502,7 @@ pub fn Encoder(
                 return error.InvalidArgument;
             }
 
-            var self = @This(){
+            return .{
                 .fmt = .{
                     .code = switch (DestSampleType) {
                         u8, i16, i24 => .pcm,
@@ -519,16 +518,13 @@ pub fn Encoder(
                     .bits_per_sample = @intCast(bits),
                 },
             };
-
-            try self._write_header(writer);
-            return self;
         }
 
         /// Write samples of type NewSampleType to stream after converting to
         /// type T. Supports PCM encoded ints and IEEE float. Multi-channel
         /// samples must be interleaved: samples for time `t` for all channels
         /// are written to `t * channels`.
-        pub fn write(
+        pub fn write_samples(
             self: *@This(),
             writer: *std.Io.Writer,
             comptime NewSampleType: type,
@@ -579,15 +575,17 @@ pub fn Encoder(
                 }
             }
 
-            self.data_size += byte_size_of(DestSampleType) * new_sample_buf.len;
             self.samples_written += new_sample_buf.len;
         }
 
-        fn _write_header(
+        pub fn write_header(
             self: *@This(),
             writer: *std.Io.Writer,
+            nsamples: usize,
         ) Error!void 
         {
+            self.data_size = byte_size_of(DestSampleType) * nsamples;
+
             // Size of RIFF header + fmt id/size + fmt chunk + data id/size.
             const header_size: usize = 12 + 8 + byte_size_of(@TypeOf(self.fmt)) + 8;
 
@@ -619,19 +617,6 @@ pub fn Encoder(
                 @intCast(self.data_size),
                 .little,
             );
-        }
-
-        /// Must be called once writing is complete. Writes total size to file
-        /// header.
-        pub fn finalize(
-            self: *@This(),
-            /// a fresh writer to the top of the file so that the header with 
-            /// the correct file size can be written
-            header_writer: *std.Io.Writer,
-        ) Error!void 
-        {
-            try self._write_header(header_writer);
-            try header_writer.flush();
         }
     };
 }
@@ -1058,9 +1043,14 @@ fn test_encode_decode(
 
     var write_stream = std.Io.Writer.fixed(buf);
     var wav_encoder = try Encoder(SampleType).init(
-        &write_stream,
         sample_rate,
         nchannels,
+    );
+
+    try wav_encoder.write_header(
+        &write_stream,
+        // will write a header later after all the samples have been serialized
+        0,
     );
 
     var phase: f32 = 0.0;
@@ -1069,7 +1059,7 @@ fn test_encode_decode(
         : (i += 1) 
     {
         const value: [1]f32 = .{ std.math.sin(phase) };
-        try wav_encoder.write(
+        try wav_encoder.write_samples(
             &write_stream,
             f32,
             &value,
@@ -1096,8 +1086,12 @@ fn test_encode_decode(
         buf[8..12], 
     );
 
+    // write the header after
     var header_writer = std.Io.Writer.fixed(buf);
-    try wav_encoder.finalize(&header_writer);
+    try wav_encoder.write_header(
+        &header_writer,
+        wav_encoder.samples_written,
+    );
     try header_writer.flush();
 
     try std.testing.expectEqualStrings(
@@ -1199,11 +1193,12 @@ test "encode-decode sine"
 
 /// Naive sine with pitch 440Hz.
 fn generate_sine(
-    sample_rate: f32,
-    data: []f32,
+    comptime SampleType: type,
+    sample_rate: SampleType,
+    data: []SampleType,
 ) void 
 {
-    const radians_per_sec: f32 = 440.0 * 2.0 * std.math.pi;
+    const radians_per_sec: SampleType = 440.0 * 2.0 * std.math.pi;
     var i: usize = 0;
     while (i < data.len) 
         : (i += 1) 
@@ -1211,7 +1206,7 @@ fn generate_sine(
         data[i] = (
             0.5 
             * std.math.sin(
-                @as(f32, @floatFromInt(i)) * radians_per_sec / sample_rate,
+                @as(SampleType, @floatFromInt(i)) * radians_per_sec / sample_rate,
             )
         );
     }
@@ -1219,43 +1214,48 @@ fn generate_sine(
 
 test "sine example test"
 {
-    const tmpdir = std.testing.tmpDir(.{});
-
     // for testsing
     const alloc = std.testing.allocator;
 
+    const SampleType = f32;
+
+    // describe the wav data
+    const sample_rate = 44100;
+    const num_channels = 1;
+    const duration_seconds = 10;
+    const nsamples = (
+        duration_seconds * sample_rate * num_channels
+    );
+    
+    // generate the samples
+    const sample_buffer = try alloc.alloc(SampleType, nsamples);
+    defer alloc.free(sample_buffer);
+
+    generate_sine(
+        SampleType,
+        @floatFromInt(sample_rate),
+        sample_buffer,
+    );
+
+    // open a file handle for writing
+    const tmpdir = std.testing.tmpDir(.{});
     var file = try tmpdir.dir.createFile(
         "givemeasine.wav",
         .{}
     );
     defer file.close();
 
-    const sample_rate: usize = 44100;
-    const num_channels: usize = 1;
-    
-    const data = try alloc.alloc(f32, 10 * sample_rate);
-    defer alloc.free(data);
-
-    generate_sine(
-        @as(f32, @floatFromInt(sample_rate)),
-        data,
-    );
-
     var buf:[1024]u8 = undefined;
     var f_writer = file.writer(&buf);
 
-    // Write out samples as 16-bit PCM int.
+    // Encode samples as 16-bit PCM int.
     var encoder = try Encoder(i16).init(
-        &f_writer.interface,
         sample_rate,
         num_channels,
     );
-    try encoder.write(&f_writer.interface, f32, data);
-
-    // Don't forget to finalize after you're done writing.
+    try encoder.write_header(&f_writer.interface, nsamples);
+    try encoder.write_samples(&f_writer.interface, SampleType, sample_buffer);
     try f_writer.interface.flush();
-    try f_writer.seekTo(0);
-    try encoder.finalize(&f_writer.interface); 
 }
 
 test "open and read each audio file"
@@ -1328,17 +1328,17 @@ test "open and read each audio file"
 
                 var w_out = out_file.writer(&buf);
                 var enc = try Encoder(DestType).init(
-                    &w_out.interface,
                     dec.fmt.sample_rate,
                     dec.fmt.channels,
                 );
 
-                try enc.write(&w_out.interface, DestType, outbuf);
-                try w_out.interface.flush();
+                try enc.write_header(
+                    &w_out.interface,
+                    outbuf.len,
+                );
 
-                var header_writer = out_file.writer(&buf);
-                try enc.finalize(&header_writer.interface);
-                try header_writer.interface.flush();
+                try enc.write_samples(&w_out.interface, DestType, outbuf);
+                try w_out.interface.flush();
             }
 
             // read it back in
