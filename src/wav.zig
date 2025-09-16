@@ -427,58 +427,6 @@ pub const Decoder = struct {
         self.data_samples_read += actual_dest_buf.len;
 
         return actual_dest_buf.len;
-
-        // if (SourceSampleType == DestinationSampleType) 
-        // {
-        //     const dst_buf = dest_buf[0..samples_to_read];
-        //     try reader.readSliceEndian(
-        //         // same as SourceSampleType
-        //         DestinationSampleType,
-        //         dst_buf,
-        //         .little,
-        //     );
-        //     const samples_read_this_time = dst_buf.len;
-        //     self.data_samples_read += samples_read_this_time;
-        //     errdefer std.debug.print(
-        //         "blorp dst: {d} samples_read_this_time: {d}\n",
-        //         .{dst_buf.len, samples_read_this_time}
-        //     );
-        //     return samples_read_this_time;
-        // }
-        //
-        // // buffer to read data into
-        // const chunk_size = 1024;
-        // var src_array:[chunk_size]SourceSampleType = undefined;
-        // var src_buffer:[]SourceSampleType = &src_array;
-        //
-        // var samples_read:usize = 0;
-        // while (samples_read < samples_to_read)
-        // {
-        //     const samples_read_on_this_loop = (
-        //         @min(chunk_size, samples_to_read - samples_read)
-        //     );
-        //
-        //     // narrow buffer as needed
-        //     src_buffer = src_buffer[0..samples_read_on_this_loop];
-        //
-        //     for (src_buffer, dest_buf[dest_buf.len - src_buffer.len..])
-        //         |src_val, *tgt_val|
-        //     {
-        //         tgt_val.* = sample.convert(
-        //             DestinationSampleType,
-        //             try reader.takeInt(
-        //                 SourceSampleType,
-        //                 .little,
-        //             ),
-        //         );
-        //     }
-        //
-        //     samples_read += samples_read_on_this_loop;
-        // }
-        //
-        // self.data_samples_read += samples_read;
-        //
-        // return samples_read;
     }
 };
 
