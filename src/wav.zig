@@ -621,6 +621,31 @@ pub fn Encoder(
     };
 }
 
+pub fn write_wav(
+    writer: *std.Io.Writer,
+    comptime fmt: enum { u8, i16, i24, f32 },
+    samplerate: usize,
+    channels: usize,
+    comptime SampleType: type,
+    sample_buffer: []SampleType,
+) !void
+{
+    var enc = try Encoder(
+        switch(fmt) {
+            .u8 => u8,
+            .i16 => i16,
+            .i24 => i24,
+            .f32 => f32,
+        }
+    ).init(
+        samplerate,
+        channels,
+    );
+
+    try enc.write_header(writer, sample_buffer.len);
+    try enc.write_samples(writer, SampleType, sample_buffer);
+}
+
 test "pcm(bits=8) sample_rate=22050 channels=1" 
 {
     // @TODO: use the build to find the test data
@@ -1392,4 +1417,49 @@ test "open and read each audio file"
             }
         }
     }
+}
+
+test "write_wav test"
+{
+    // for testsing
+    const alloc = std.testing.allocator;
+
+    const SampleType = f32;
+
+    // describe the wav data
+    const sample_rate = 44100;
+    const num_channels = 1;
+    const duration_seconds = 10;
+    const nsamples = (
+        duration_seconds * sample_rate * num_channels
+    );
+    
+    // generate the samples
+    const sample_buffer = try alloc.alloc(SampleType, nsamples);
+    defer alloc.free(sample_buffer);
+
+    generate_sine(
+        SampleType,
+        @floatFromInt(sample_rate),
+        sample_buffer,
+    );
+    // open a file handle for writing
+    const tmpdir = std.testing.tmpDir(.{});
+    var file = try tmpdir.dir.createFile(
+        "givemeasine.wav",
+        .{},
+    );
+    defer file.close();
+
+    var buf:[1024]u8 = undefined;
+    var f_writer = file.writer(&buf);
+
+    try write_wav(
+        &f_writer.interface,
+        .i16,
+        sample_rate,
+        num_channels,
+        f32,
+        sample_buffer,
+    );
 }
