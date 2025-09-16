@@ -8,12 +8,12 @@ const bad_type_message = (
     "sample type must be u8, i16, i24, or f32 got: "
 );
 
-/// return the size of a slice in bytes
-fn slice_sizeof_bytes(
-    slice: anytype,
+/// returns the number of bytes to serialize the given type
+fn byte_size_of(
+    comptime Type: type,
 ) usize
 {
-    return std.mem.sliceAsBytes(slice).len;
+    return @bitSizeOf(Type) / 8;
 }
 
 const FormatCode = enum(u16) {
