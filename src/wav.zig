@@ -482,7 +482,9 @@ pub fn Encoder(
                     i16 => 16,
                     i24 => 24,
                     f32 => 32,
-                    else => @compileError(bad_type_message ++ @typeName(DestSampleType)),
+                    else => @compileError(
+                        bad_type_message ++ @typeName(DestSampleType)
+                    ),
                 }
             );
 
@@ -518,7 +520,9 @@ pub fn Encoder(
                     .code = switch (DestSampleType) {
                         u8, i16, i24 => .pcm,
                         f32 => .ieee_float,
-                        else => @compileError(bad_type_message),
+                        else => @compileError(
+                            bad_type_message ++ @typeName(DestSampleType)
+                        ),
                     },
                     .channels = @intCast(channels),
                     .sample_rate = @intCast(sample_rate),
@@ -582,7 +586,9 @@ pub fn Encoder(
                                 .little,
                             );
                         },
-                        else => @compileError(bad_type_message ++ @typeName(DestSampleType)),
+                        else => @compileError(
+                            bad_type_message ++ @typeName(DestSampleType)
+                        ),
                     }
                 }
             }
