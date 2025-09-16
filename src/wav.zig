@@ -218,7 +218,8 @@ pub const Decoder = struct {
         {
             try reader.readSliceAll(&chunk_id);
             bytes_read += chunk_id_size_bytes;
-            const chunk_size_bytes:usize = @intCast(
+
+            const next_chunk_size_bytes:usize = @intCast(
                 try reader.takeInt(
                     u32,
                     .little,
@@ -230,9 +231,9 @@ pub const Decoder = struct {
             {
                 maybe_fmt = try FormatInfo.parse(
                     reader,
-                    chunk_size_bytes,
+                    next_chunk_size_bytes,
                 );
-                bytes_read += chunk_size_bytes;
+                bytes_read += next_chunk_size_bytes;
 
                 if (maybe_fmt)
                     |fmt|
@@ -257,14 +258,14 @@ pub const Decoder = struct {
             else if (std.mem.eql(u8, "data", &chunk_id)) 
             {
                 // Expect data chunk to be last.
-                data_size_bytes = chunk_size_bytes;
+                data_size_bytes = next_chunk_size_bytes;
                 break;
             } 
             else 
             {
                 std.log.info("Skipping chunk: {s}\n", .{chunk_id});
-                try reader.discardAll(chunk_size_bytes);
-                bytes_read += chunk_size_bytes;
+                try reader.discardAll(next_chunk_size_bytes);
+                bytes_read += next_chunk_size_bytes;
             }
         }
 
