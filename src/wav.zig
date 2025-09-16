@@ -388,6 +388,23 @@ pub const Decoder = struct {
 
         const actual_dest_buf = dest_buf[0..samples_to_read];
 
+        if (
+            SourceSampleType == DestinationSampleType 
+            // readSliceEndian with i24 will assume that the i24 is written 
+            // with a byte of padding, and therefore needs special handling.
+            and SourceSampleType != i24
+        )
+        {
+            try reader.readSliceEndian(
+                SourceSampleType,
+                actual_dest_buf,
+                .little,
+            );
+
+            self.data_samples_read += actual_dest_buf.len;
+            return actual_dest_buf.len;
+        }
+
         for (actual_dest_buf)
             |*dest_val|
         {
