@@ -2,7 +2,7 @@
 const std = @import("std");
 
 const bad_type = (
-    "sample type must be u8, i16, i24, i32, or f32"
+    "sample type must be u8, i16, i24, i32, or f32, not: "
 );
 
 /// Converts between PCM and float sample types.
@@ -29,7 +29,7 @@ pub fn convert(
     } 
     else if (TargetType == u8) 
     {
-        return @as(u8, convert(u8, value)) +% 128;
+        return @as(u8, @bitCast(convert(i8, value))) +% 128;
     }
 
     return switch (SourceType) {
@@ -43,7 +43,7 @@ pub fn convert(
             f32 => value,
             else => @compileError(bad_type),
         },
-        else => @compileError(bad_type),
+        else => @compileError(bad_type ++ @typeName(SourceType)),
     };
 }
 
