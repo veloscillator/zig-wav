@@ -143,8 +143,6 @@ const FormatInfo = packed struct {
 
 /// Decode wav data from a *std.Io.Reader
 pub const Decoder = struct {
-    const Self = @This();
-
     fmt: FormatInfo,
     data_total_samples: usize,
     data_samples_read: usize,
@@ -164,7 +162,7 @@ pub const Decoder = struct {
 
     /// Number of samples remaining.
     pub fn remaining_samples(
-        self: Self,
+        self: Decoder,
     ) usize 
     {
         return self.data_total_samples - self.data_samples_read;
@@ -173,7 +171,7 @@ pub const Decoder = struct {
     /// Parse and validate headers/metadata. Prepare to read samples.
     fn init(
         reader: *std.Io.Reader,
-    ) DecoderError!Self 
+    ) DecoderError!Decoder 
     {
         comptime std.debug.assert(
             builtin.target.cpu.arch.endian() == .little
@@ -316,7 +314,7 @@ pub const Decoder = struct {
     ///
     /// Returns: number of bytes read. 0 indicates end of stream.
     pub fn read(
-        self: *Self,
+        self: *Decoder,
         reader: *std.Io.Reader,
         comptime DestinationType: type,
         dest_buf: []DestinationType,
@@ -369,7 +367,7 @@ pub const Decoder = struct {
     /// internal read function.  Returns the number of bytes read - 0 means
     /// empty, all samples read from file.
     fn _read_and_convert(
-        self: *Self,
+        self: *Decoder,
         reader: *std.Io.Reader,
         /// read a buffer of type SourceSampleType from the reader
         comptime SourceSampleType: type,
@@ -451,8 +449,6 @@ pub fn Encoder(
 ) type 
 {
     return struct {
-        const Self = @This();
-
         const Error = (
             std.Io.Writer.Error
             || error{ InvalidArgument, Overflow }
@@ -467,7 +463,7 @@ pub fn Encoder(
             writer: *std.Io.Writer,
             sample_rate: usize,
             channels: usize,
-        ) Error!Self 
+        ) Error!@This() 
         {
             const bits = (
                 switch (DestSampleType) {
@@ -507,7 +503,7 @@ pub fn Encoder(
                 return error.InvalidArgument;
             }
 
-            var self = Self{
+            var self = @This(){
                 .writer = writer,
                 .fmt = .{
                     .code = switch (DestSampleType) {
@@ -534,7 +530,7 @@ pub fn Encoder(
         /// samples must be interleaved: samples for time `t` for all channels
         /// are written to `t * channels`.
         pub fn write(
-            self: *Self,
+            self: *@This(),
             comptime NewSampleType: type,
             new_sample_buf: []const NewSampleType,
         ) Error!void 
@@ -591,7 +587,7 @@ pub fn Encoder(
         }
 
         fn _write_header(
-            self: *Self,
+            self: *@This(),
             writer: *std.Io.Writer,
         ) Error!void 
         {
@@ -631,7 +627,7 @@ pub fn Encoder(
         /// Must be called once writing is complete. Writes total size to file
         /// header.
         pub fn finalize(
-            self: *Self,
+            self: *@This(),
             /// a fresh writer to the top of the file so that the header with 
             /// the correct file size can be written
             header_writer: *std.Io.Writer,
