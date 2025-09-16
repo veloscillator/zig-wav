@@ -5,7 +5,7 @@ const builtin = @import("builtin");
 const sample = @import("sample.zig");
 
 const bad_type_message = (
-    "sample type must be u8, i16, i24, or f32"
+    "sample type must be u8, i16, i24, or f32 got: "
 );
 
 /// return the size of a slice in bytes
@@ -433,7 +433,7 @@ pub fn Encoder(
                     i16 => 16,
                     i24 => 24,
                     f32 => 32,
-                    else => @compileError(bad_type_message),
+                    else => @compileError(bad_type_message ++ @typeName(DestSampleType)),
                 }
             );
 
@@ -513,9 +513,8 @@ pub fn Encoder(
                         const f: f32 = sample.convert(f32, x);
                         try self.writer.writeAll(std.mem.asBytes(&f));
                         self.data_size += @bitSizeOf(SampleType) / 8;
+                        else => @compileError(bad_type_message ++ @typeName(DestSampleType)),
                     }
-                },
-                else => @compileError(bad_type_message),
             }
         }
 
