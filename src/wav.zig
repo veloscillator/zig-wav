@@ -251,7 +251,7 @@ pub const Decoder = struct {
                     unreachable;
                 }
 
-                // TODO Support 32-bit aligned i24 blocks.
+                // TODO: Support 32-bit aligned i24 blocks.
             } 
             else if (std.mem.eql(u8, "data", &chunk_id)) 
             {
@@ -390,7 +390,8 @@ pub const Decoder = struct {
         if (
             SourceSampleType == DestinationSampleType 
             // readSliceEndian with i24 will assume that the i24 is written 
-            // with a byte of padding, and therefore needs special handling.
+            // with i32 alignment, which is unsupported at the moment by this
+            // library
             and SourceSampleType != i24
         )
         {
@@ -536,10 +537,7 @@ pub fn Encoder(
         ) Error!void 
         {
             // XXX: i24 needs special handling because writeSliceEndian will
-            //      write the i24 with one byte of padding.  In other words, if 
-            //      an i24 is II II II where each I is a byte from the number,
-            //      instead of writting it II II II | II II II |
-            //      it'll write: II II II 00 | II II II 00 | etc.
+            //      write with the assumption of 32 bit alignment
             if (NewSampleType == DestSampleType and DestSampleType != i24)
             {
                 try self.writer.writeSliceEndian(
