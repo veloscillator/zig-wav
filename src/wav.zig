@@ -455,7 +455,6 @@ pub fn Encoder(
             || error{ InvalidArgument, Overflow }
         );
 
-        writer: *std.Io.Writer,
         fmt: FormatInfo,
         data_size: usize = 0,
         samples_written: usize = 0,
@@ -505,7 +504,6 @@ pub fn Encoder(
             }
 
             var self = @This(){
-                .writer = writer,
                 .fmt = .{
                     .code = switch (DestSampleType) {
                         u8, i16, i24 => .pcm,
@@ -532,6 +530,7 @@ pub fn Encoder(
         /// are written to `t * channels`.
         pub fn write(
             self: *@This(),
+            writer: *std.Io.Writer,
             comptime NewSampleType: type,
             new_sample_buf: []const NewSampleType,
         ) Error!void 
@@ -540,7 +539,7 @@ pub fn Encoder(
             //      write with the assumption of 32 bit alignment
             if (NewSampleType == DestSampleType and DestSampleType != i24)
             {
-                try self.writer.writeSliceEndian(
+                try writer.writeSliceEndian(
                     DestSampleType,
                     new_sample_buf,
                     .little,
@@ -558,7 +557,7 @@ pub fn Encoder(
 
                     switch (DestSampleType) {
                         u8, i16, i24, => {
-                            try self.writer.writeInt(
+                            try writer.writeInt(
                                 DestSampleType,
                                 new_sample_dst_type,
                                 .little,
@@ -567,7 +566,7 @@ pub fn Encoder(
                         f32 => {
                             // individually convert each sample to the target type
                             // and write to output buffer
-                            try self.writer.writeSliceEndian(
+                            try writer.writeSliceEndian(
                                 DestSampleType,
                                 &.{ new_sample_dst_type },
                                 .little,
@@ -631,7 +630,6 @@ pub fn Encoder(
             header_writer: *std.Io.Writer,
         ) Error!void 
         {
-            try self.writer.flush();
             try self._write_header(header_writer);
             try header_writer.flush();
         }
@@ -1072,6 +1070,7 @@ fn test_encode_decode(
     {
         const value: [1]f32 = .{ std.math.sin(phase) };
         try wav_encoder.write(
+            &write_stream,
             f32,
             &value,
         );
@@ -1251,9 +1250,10 @@ test "sine example test"
         sample_rate,
         num_channels,
     );
-    try encoder.write(f32, data);
+    try encoder.write(&f_writer.interface, f32, data);
 
     // Don't forget to finalize after you're done writing.
+    try f_writer.interface.flush();
     try f_writer.seekTo(0);
     try encoder.finalize(&f_writer.interface); 
 }
@@ -1333,10 +1333,12 @@ test "open and read each audio file"
                     dec.fmt.channels,
                 );
 
-                try enc.write(DestType, outbuf);
+                try enc.write(&w_out.interface, DestType, outbuf);
+                try w_out.interface.flush();
 
                 var header_writer = out_file.writer(&buf);
                 try enc.finalize(&header_writer.interface);
+                try header_writer.interface.flush();
             }
 
             // read it back in
