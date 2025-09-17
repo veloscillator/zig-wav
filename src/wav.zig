@@ -1,11 +1,13 @@
-//! wav-writer: simple wav encoding/decoding library
+//! Wav-writer: simple wav encoding/decoding library
 //!
-//! for simple cases, see `write_wav` and `read_wav`, for more specific use
+//! For simple cases, see `write_wav` and `read_wav`, for more specific use
 //! cases, see the  Encoder  and `Decoder` structures.
 //!
 //! Supports PCM and IEEE Float formats.
 //!
 //! Also includes a sine wave generator for making test data.
+//!
+//! Uses `std.log` to report information. 
 
 const std = @import("std");
 const builtin = @import("builtin");
@@ -45,7 +47,7 @@ const FormatInfo = packed struct {
     block_align: u16,
     bits_per_sample: u16,
 
-    /// format function for {f}
+    /// format function for `FormatInfo`
     pub fn format(
         self: @This(),
         writer: *std.io.Writer,
@@ -149,10 +151,18 @@ const FormatInfo = packed struct {
     }
 };
 
-/// Decode wav data from a *std.Io.Reader
+/// Decode wav data from a *std.Io.Reader.  After calling `Decoder.init`, 
+/// use `Decoder.read_samples`.
 pub const Decoder = struct {
+    /// Format as reported by the wav header.
     fmt: FormatInfo,
+
+    /// Total samples as reported by the wav header.
     data_total_samples: usize,
+
+    /// Total samples that have been read by `Decoder.read_samples`.
+    /// `Decoder.remaining_samples` will compute the remaining samples in the
+    /// file.
     data_samples_read: usize,
 
     /// Errors produced by this struct
@@ -176,7 +186,8 @@ pub const Decoder = struct {
         return self.data_total_samples - self.data_samples_read;
     }
 
-    /// Parse and validate headers/metadata. Prepare to read samples.
+    /// Create a Decoder object by reading the header block.  After calling
+    /// this, Decoder should be ready to have `Decoder.read_samples` called.
     fn init(
         reader: *std.Io.Reader,
     ) DecoderError!Decoder 
@@ -313,17 +324,18 @@ pub const Decoder = struct {
         };
     }
 
-    /// Read samples from stream and converts to type T. Supports PCM encoded
-    /// ints and IEEE float. Multi-channel samples are interleaved: samples for
-    /// time `t` for all channels are written to `t * channels`. Thus,
-    /// `buf.len` must be evenly divisible by `channels`.
+    /// Read samples, decode them to `DestinationType`, and place them into
+    /// dest_buf. 
     ///
-    /// Errors: InvalidArgument - `buf.len` not evenly divisible `channels`.
+    /// Multi-channel samples are interleaved: samples for time `t` for all
+    /// channels are written to `t * channels`. `dest_buf.len` must be evenly
+    /// divisible by `channels`.
     ///
     /// Returns: number of bytes read. 0 indicates end of stream.
     pub fn read_samples(
         self: *Decoder,
         reader: *std.Io.Reader,
+        /// Type to decode samples into.
         comptime DestinationType: type,
         dest_buf: []DestinationType,
     ) DecoderError!usize 
@@ -438,22 +450,28 @@ pub const Decoder = struct {
     }
 };
 
-/// construct an "encoder" type, for serializing wav data to the writer
+/// Construct an "encoder" type, for serializing wav data to the writer.
 ///
-/// note that both init and finalize take *std.Io.Writer arguments -- this is
+/// Note that both init and finalize take *std.Io.Writer arguments -- this is
 /// because finalize will write the header (which is first in the file) and
 /// requries a writer that points to the top of the stream.
 ///
 /// Wav file structure has a header which describes the file followed by
-/// samples.  To use this:
+/// samples.  Example usage:
 ///
+/// ```
 /// var enc = try Encoder(DestinationSampleType).init(sample_rate, channels);
 /// try enc.write_header(writer, nsamples);
 /// try enc.write_samples(SourceSampleType, sample_buffer);
+/// ```
 ///
-/// write_samples will convert to the DestSampleType before writing. 
+/// `Encoder.write_samples` will convert to the `DestSampleType` before writing. 
 pub fn Encoder(
-    /// data type of samples
+    /// Data type to encode samples into before writing.  Must be one of u8,
+    /// i16, i24, f32.
+    ///
+    /// *NOTE* i24 samples are written in a 24 bit container, not a 32 bit
+    ///        container.
     comptime DestSampleType: type,
 ) type 
 {
@@ -463,12 +481,12 @@ pub fn Encoder(
             || error{ InvalidArgument, Overflow }
         );
 
-        /// Description of the format to be encoded
         fmt: FormatInfo,
-        /// number of samples that have been written by this encoder
+        /// Number of samples that have been written by this encoder.  Will be
+        /// updated after calls to `Encoder.write_samples`.
         samples_written: usize = 0,
 
-        /// construct an Encoder
+        /// Construct an `Encoder`
         pub fn init(
             sample_rate: usize,
             channels: usize,
@@ -531,15 +549,18 @@ pub fn Encoder(
         }
 
 
-        /// Read samples of type NewSampleType from new_sample_buf, convert
-        /// to DestSampleType, and write the samples to writer.
+        /// Read samples of type `NewSampleType` from `new_sample_buf`, convert
+        /// to `DestSampleType`, and write the samples to writer.
         ///
         /// Multi-channel samples must be interleaved: samples for time `t` for
         /// all channels are written to `t * channels`.
         pub fn write_samples(
             self: *@This(),
             writer: *std.Io.Writer,
+            /// Type of the samples in the `new_sample_buf`.  Will be converted
+            /// to `DestSampleType` and written using the writer.
             comptime NewSampleType: type,
+            /// Buffer of new samples to be encoded and passed to the writer
             new_sample_buf: []const NewSampleType,
         ) Error!void 
         {
@@ -590,7 +611,7 @@ pub fn Encoder(
             self.samples_written += new_sample_buf.len;
         }
 
-        /// serialize the wav header.  Called before `write_samples`.  
+        /// Serialize the wav header.  Called before `write_samples`.  
         ///
         /// If the number of samples is unknown, call first to ensure that the
         /// samples are written with the correct offset, then write the
