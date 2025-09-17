@@ -29,7 +29,7 @@ pub fn build(
 
     const test_mod = b.addTest(
         .{
-            .name = "test_wav",
+            .name = "test_wav_io",
             .root_module = mod_root,
             .filters = &.{ test_filter },
         },

@@ -1,4 +1,4 @@
-//! Wav-writer: simple wav encoding/decoding library
+//! wav_io: Simple wav encoding/decoding library.
 //!
 //! For simple cases, see `write_wav` and `read_wav`, for more specific use
 //! cases, see the  Encoder  and `Decoder` structures.
@@ -25,7 +25,7 @@ fn byte_size_of(
     return @bitSizeOf(Type) / 8;
 }
 
-/// wave sample format.  this library supports pcm and ieee_float
+/// Wav sample format.  this library supports pcm and ieee_float
 const FormatCode = enum(u16) {
     pcm = 1,
     ieee_float = 3,
@@ -450,14 +450,12 @@ pub const Decoder = struct {
     }
 };
 
-/// Construct an "encoder" type, for serializing wav data to the writer.
-///
-/// Note that both init and finalize take *std.Io.Writer arguments -- this is
-/// because finalize will write the header (which is first in the file) and
-/// requries a writer that points to the top of the stream.
+/// Construct an `Encoder` type, for serializing wav data to the writer.
 ///
 /// Wav file structure has a header which describes the file followed by
-/// samples.  Example usage:
+/// samples.  To create a valid file, after calling `Encoder.init`, call
+/// `Encoder.write_header` followed by `Encoder.write_samples` however many
+/// times is needed to serialize all the samples.  Example usage:
 ///
 /// ```
 /// var enc = try Encoder(DestinationSampleType).init(sample_rate, channels);
@@ -554,6 +552,9 @@ pub fn Encoder(
         ///
         /// Multi-channel samples must be interleaved: samples for time `t` for
         /// all channels are written to `t * channels`.
+        ///
+        /// May be called multiple times, samples will be appended with each
+        /// call.
         pub fn write_samples(
             self: *@This(),
             writer: *std.Io.Writer,
