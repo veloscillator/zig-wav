@@ -1,4 +1,11 @@
-//! wav encoder and decoder
+//! wav-writer: simple wav encoding/decoding library
+//!
+//! for simple cases, see `write_wav` and `read_wav`, for more specific use
+//! cases, see the  Encoder  and `Decoder` structures.
+//!
+//! Supports PCM and IEEE Float formats.
+//!
+//! Also includes a sine wave generator for making test data.
 
 const std = @import("std");
 const builtin = @import("builtin");
@@ -20,6 +27,8 @@ fn byte_size_of(
 const FormatCode = enum(u16) {
     pcm = 1,
     ieee_float = 3,
+
+    // unsupported
     alaw = 6,
     mulaw = 7,
     extensible = 0xFFFE,
@@ -34,7 +43,6 @@ const FormatInfo = packed struct {
     sample_rate: u32,
     bytes_per_second: u32,
     block_align: u16,
-    /// bits per sample
     bits_per_sample: u16,
 
     /// format function for {f}
@@ -65,7 +73,7 @@ const FormatInfo = packed struct {
                 switch (self.code) {
                     .pcm => "i",
                     .ieee_float => "f",
-                    else => unreachable,
+                    else => "?",
                 },
                 self.bits_per_sample,
             },
@@ -389,9 +397,9 @@ pub const Decoder = struct {
 
         if (
             SourceSampleType == DestinationSampleType 
-            // readSliceEndian with i24 will assume that the i24 is written 
-            // with i32 alignment, which is unsupported at the moment by this
-            // library
+            // XXX: readSliceEndian with i24 will assume that the i24 is
+            //      written with i32 alignment, which is unsupported at the
+            //      moment by this library
             and SourceSampleType != i24
         )
         {
@@ -430,20 +438,20 @@ pub const Decoder = struct {
     }
 };
 
-// WavEncoder - serialize a header + samples to a writer.  must know number (but
-//           not content) of samples up front so that header can be serialized.
-//
-// WavHeaderWriter
-// RawSampleEncoder -- Serializes samples to a buffer
-//
-// RecordingEncoder - header then raw sample then update header
-//
-
 /// construct an "encoder" type, for serializing wav data to the writer
 ///
 /// note that both init and finalize take *std.Io.Writer arguments -- this is
 /// because finalize will write the header (which is first in the file) and
 /// requries a writer that points to the top of the stream.
+///
+/// Wav file structure has a header which describes the file followed by
+/// samples.  To use this:
+///
+/// var enc = try Encoder(DestinationSampleType).init(sample_rate, channels);
+/// try enc.write_header(writer, nsamples);
+/// try enc.write_samples(SourceSampleType, sample_buffer);
+///
+/// write_samples will convert to the DestSampleType before writing. 
 pub fn Encoder(
     /// data type of samples
     comptime DestSampleType: type,
@@ -455,10 +463,12 @@ pub fn Encoder(
             || error{ InvalidArgument, Overflow }
         );
 
+        /// Description of the format to be encoded
         fmt: FormatInfo,
-        data_size: usize = 0,
+        /// number of samples that have been written by this encoder
         samples_written: usize = 0,
 
+        /// construct an Encoder
         pub fn init(
             sample_rate: usize,
             channels: usize,
@@ -520,10 +530,12 @@ pub fn Encoder(
             };
         }
 
-        /// Write samples of type NewSampleType to stream after converting to
-        /// type T. Supports PCM encoded ints and IEEE float. Multi-channel
-        /// samples must be interleaved: samples for time `t` for all channels
-        /// are written to `t * channels`.
+
+        /// Read samples of type NewSampleType from new_sample_buf, convert
+        /// to DestSampleType, and write the samples to writer.
+        ///
+        /// Multi-channel samples must be interleaved: samples for time `t` for
+        /// all channels are written to `t * channels`.
         pub fn write_samples(
             self: *@This(),
             writer: *std.Io.Writer,
@@ -578,24 +590,30 @@ pub fn Encoder(
             self.samples_written += new_sample_buf.len;
         }
 
+        /// serialize the wav header.  Called before `write_samples`.  
+        ///
+        /// If the number of samples is unknown, call first to ensure that the
+        /// samples are written with the correct offset, then write the
+        /// samples, and finally seek to the beginning of the write stream and
+        /// call this again after the number of samples is known.
         pub fn write_header(
             self: *@This(),
             writer: *std.Io.Writer,
             nsamples: usize,
         ) Error!void 
         {
-            self.data_size = byte_size_of(DestSampleType) * nsamples;
+            const data_size = byte_size_of(DestSampleType) * nsamples;
 
             // Size of RIFF header + fmt id/size + fmt chunk + data id/size.
             const header_size: usize = 12 + 8 + byte_size_of(@TypeOf(self.fmt)) + 8;
 
-            if (header_size + self.data_size > std.math.maxInt(u32)) 
+            if (header_size + data_size > std.math.maxInt(u32)) 
             {
                 return error.Overflow;
             }
 
             try writer.writeAll("RIFF");
-            const size_to_write:u32 = @intCast(header_size + self.data_size);
+            const size_to_write:u32 = @intCast(header_size + data_size);
             try writer.writeInt(
                 u32,
                 size_to_write,
@@ -614,19 +632,27 @@ pub fn Encoder(
             try writer.writeAll("data");
             try writer.writeInt(
                 u32,
-                @intCast(self.data_size),
+                @intCast(data_size),
                 .little,
             );
         }
     };
 }
 
+/// Intended as a simple entry point for a basic use case where a sample buffer
+/// is already filled and ready to be serialized.
+/// One-shot build the encoder, write the header and then write all the samples
+/// in the sample buffer to the writer.
 pub fn write_wav(
     writer: *std.Io.Writer,
+    /// supported encodings.  f32 implies the ieee_float encoding, otherwise
+    /// pcm
     comptime fmt: enum { u8, i16, i24, f32 },
     samplerate: usize,
     channels: usize,
+    /// type of the sample buffer
     comptime SampleType: type,
+    /// array of samples to encode and write
     sample_buffer: []SampleType,
 ) !void
 {
@@ -1066,14 +1092,14 @@ fn test_encode_decode(
     );
     defer allocator.free(buf);
 
-    var write_stream = std.Io.Writer.fixed(buf);
+    var writer = std.Io.Writer.fixed(buf);
     var wav_encoder = try Encoder(SampleType).init(
         sample_rate,
         nchannels,
     );
 
     try wav_encoder.write_header(
-        &write_stream,
+        &writer,
         // will write a header later after all the samples have been serialized
         0,
     );
@@ -1085,14 +1111,14 @@ fn test_encode_decode(
     {
         const value: [1]f32 = .{ std.math.sin(phase) };
         try wav_encoder.write_samples(
-            &write_stream,
+            &writer,
             f32,
             &value,
         );
         phase += increment;
     }
 
-    try write_stream.flush();
+    try writer.flush();
 
     try std.testing.expectEqualStrings(
         buf[0..4], 
@@ -1216,22 +1242,25 @@ test "encode-decode sine"
     }
 }
 
-/// Naive sine with pitch 440Hz.
+/// Fill `sample_buf` with a sine wave.  Useful for generating test data.
 pub fn generate_sine(
     comptime SampleType: type,
     sample_rate: SampleType,
     sample_buf: []SampleType,
+    wave_options: struct {
+        pitch: SampleType = 440,
+        amplitude: SampleType = 0.5,
+    },
 ) void 
 {
-    const pitch = 440;
-    const radians_per_sec: SampleType = pitch * 2.0 * std.math.pi;
+    const radians_per_sec: SampleType = wave_options.pitch * 2.0 * std.math.pi;
 
     for (sample_buf, 0..)
         |*new_sample, i|
     {
         const ind_as_f: SampleType = @floatFromInt(i);
         new_sample.* = (
-            0.5 
+            wave_options.amplitude
             * std.math.sin(ind_as_f * radians_per_sec / sample_rate)
         );
     }
@@ -1260,6 +1289,7 @@ test "sine example test"
         SampleType,
         @floatFromInt(sample_rate),
         sample_buffer,
+        .{},
     );
 
     // open a file handle for writing
@@ -1441,6 +1471,7 @@ test "write_wav test"
         SampleType,
         @floatFromInt(sample_rate),
         sample_buffer,
+        .{},
     );
     // open a file handle for writing
     const tmpdir = std.testing.tmpDir(.{});
