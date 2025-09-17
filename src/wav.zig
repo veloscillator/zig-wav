@@ -313,7 +313,7 @@ pub const Decoder = struct {
     /// Errors: InvalidArgument - `buf.len` not evenly divisible `channels`.
     ///
     /// Returns: number of bytes read. 0 indicates end of stream.
-    pub fn read(
+    pub fn read_samples(
         self: *Decoder,
         reader: *std.Io.Reader,
         comptime DestinationType: type,
@@ -681,7 +681,7 @@ test "pcm(bits=8) sample_rate=22050 channels=1"
     while (true) 
     {
         if (
-            try wav_decoder.read(
+            try wav_decoder.read_samples(
                 &f_reader.interface,
                 f32,
                 &buf,
@@ -735,7 +735,7 @@ test "pcm(bits=16) sample_rate=44100 channels=2"
 
     try std.testing.expectEqual(
         data_len,
-        try wav_decoder.read(
+        try wav_decoder.read_samples(
             &f_reader.interface,
             i16,
             buf,
@@ -747,7 +747,7 @@ test "pcm(bits=16) sample_rate=44100 channels=2"
     );
     try std.testing.expectEqual(
         @as(usize, 0),
-        try wav_decoder.read(
+        try wav_decoder.read_samples(
             &f_reader.interface,
             i16,
             buf,
@@ -797,7 +797,7 @@ test "pcm(bits=24) sample_rate=48000 channels=1"
     {
         try std.testing.expectEqual(
             @as(usize, 1),
-            try wav_decoder.read(
+            try wav_decoder.read_samples(
                 &f_reader.interface,
                 f32,
                 &buf,
@@ -811,7 +811,7 @@ test "pcm(bits=24) sample_rate=48000 channels=1"
 
     while (true) 
     {
-        const samples_read = try wav_decoder.read(
+        const samples_read = try wav_decoder.read_samples(
             &f_reader.interface,
             f32,
             &buf,
@@ -861,7 +861,7 @@ test "pcm(bits=24) sample_rate=44100 channels=2"
     var buf: [1]f32 = undefined;
     while (true) 
     {
-        const samples_read = try wav_decoder.read(
+        const samples_read = try wav_decoder.read_samples(
             &f_reader.interface,
             f32,
             &buf,
@@ -911,7 +911,7 @@ test "ieee_float(bits=32) sample_rate=48000 channels=2"
     var buf: [64]f32 = undefined;
     while (true) {
         if (
-            try wav_decoder.read(
+            try wav_decoder.read_samples(
                 &f_reader.interface,
                 f32,
                 &buf,
@@ -957,7 +957,7 @@ test "ieee_float(bits=32) sample_rate=96000 channels=2"
     while (true) 
     {
         if (
-            try wav_decoder.read(
+            try wav_decoder.read_samples(
                 &f_reader.interface,
                 f32,
                 &buf,
@@ -990,7 +990,7 @@ test "error truncated"
     var buf: [3000]f32 = undefined;
     try std.testing.expectError(
         error.EndOfStream,
-        wav_decoder.read(
+        wav_decoder.read_samples(
             &f_reader.interface,
             f32,
             &buf,
@@ -1018,7 +1018,7 @@ test "error data_size too big"
     {
         try std.testing.expectEqual(
             @as(usize, 1),
-            try wav_decoder.read(
+            try wav_decoder.read_samples(
                 &f_reader.interface,
                 i24,
                 &buf
@@ -1027,7 +1027,7 @@ test "error data_size too big"
     }
     try std.testing.expectError(
         error.EndOfStream,
-        wav_decoder.read(
+        wav_decoder.read_samples(
             &f_reader.interface,
             i24,
             &buf,
@@ -1171,7 +1171,7 @@ fn test_encode_decode(
         errdefer std.debug.print("[{d}] phase: {d}\n", .{i, phase});
         var value: [1]f32 = undefined;
         try std.testing.expectEqual(
-            try wav_decoder.read(
+            try wav_decoder.read_samples(
                 &read_stream,
                 f32,
                 &value,
@@ -1316,7 +1316,7 @@ test "open and read each audio file"
             const initial_samples = dec.remaining_samples();
             defer allocator.free(outbuf);
 
-            const samples_read =  try dec.read(
+            const samples_read =  try dec.read_samples(
                 &f_reader.interface,
                 DestType,
                 outbuf,
@@ -1333,7 +1333,7 @@ test "open and read each audio file"
 
             try std.testing.expectEqual(
                 0,
-                dec.read(
+                dec.read_samples(
                     &f_reader.interface,
                     DestType,
                     outbuf[0..1],
@@ -1387,7 +1387,7 @@ test "open and read each audio file"
                 );
                 defer allocator.free(second_outbuf);
 
-                const samples_read_second = try dec_test.read(
+                const samples_read_second = try dec_test.read_samples(
                     &r_test.interface,
                     DestType,
                     second_outbuf,
