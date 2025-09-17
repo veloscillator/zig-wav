@@ -1217,7 +1217,7 @@ test "encode-decode sine"
 }
 
 /// Naive sine with pitch 440Hz.
-fn generate_sine(
+pub fn generate_sine(
     comptime SampleType: type,
     sample_rate: SampleType,
     sample_buf: []SampleType,
