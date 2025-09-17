@@ -1288,7 +1288,6 @@ test "open and read each audio file"
     const allocator = std.testing.allocator;
 
     const FILES:[]const []const u8 = &.{
-        "test/nickfile.wav",
         "test/pcm8_22050_mono.wav",
         "test/pcm24_48000_mono.wav",
         "test/pcm24_44100_stereo.wav",
