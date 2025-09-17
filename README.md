@@ -32,7 +32,7 @@ Add to your `build.zig`:
         },
     ).module("wav");
 
-    // ... to expose the import to your module
+    // ... to expose the import to the module
     my_module.addImport("wav", wav_dep);
 ```
 
@@ -53,13 +53,13 @@ pub fn main(
     var rbuf:[1024]u8 = undefined;
     var f_reader = file.reader(&rbuf);
 
-    var wav_decoder = try Decoder.init(&f_reader.interface);
+    var wav_decoder = try wav.Decoder.init(&f_reader.interface);
 
     var data: [64]f32 = undefined;
     while (true) 
     {
         // Read samples as f32. Channels are interleaved.
-        const samples_read = try wav_decoder.read(f32, &data);
+        const samples_read = try wav_decoder.read_samples(f32, &data);
 
         // < ------ Do something with samples in data. ------ >
 
@@ -71,6 +71,72 @@ pub fn main(
 ```
 
 ### Encoding
+
+There are two ways to encode a file.  One presumes there is a pre-computed
+buffer of samples up front, while the other does not have that restriction.
+
+#### Pre Computed Buffer
+
+Given an already full sample buffer,the `write_wav` function can be used to
+serialize a sample buffer directly to a writer.
+
+```zig
+const std = @import("std");
+const wav = @import("wav");
+
+/// Generate mono wav file that plays 10 second sine wave.
+pub fn main(
+) !void 
+{
+    const SampleType = f32;
+
+    // describe the wav data
+    const sample_rate = 44100;
+    const num_channels = 1;
+    const duration_seconds = 10;
+    const nsamples = (
+        duration_seconds * sample_rate * num_channels
+    );
+    
+    // generate the samples
+    const sample_buffer:[nsamples]SampleType;
+
+    wav.generate_sine(
+        SampleType,
+        @floatFromInt(sample_rate),
+        sample_buffer,
+    );
+
+    // open a file handle for writing
+    const tmpdir = std.testing.tmpDir(.{});
+    var file = try tmpdir.dir.createFile(
+        "givemeasine.wav",
+        .{},
+    );
+    defer file.close();
+
+    var buf:[1024]u8 = undefined;
+    var f_writer = file.writer(&buf);
+
+    // encode and write to the f_writer.interface
+    try wav.write_wav(
+        &f_writer.interface,
+        // encoded format
+        .i16,
+        sample_rate,
+        num_channels,
+        // sample buffer format
+        f32,
+        sample_buffer,
+    );
+
+    try f_writer.interface.flush();
+}
+```
+
+#### Encoder Interface
+
+Alternatively, you can use the Encoder struct to serialize samples.
 
 ```zig
 const std = @import("std");
@@ -84,30 +150,48 @@ pub fn main(
     defer _ = gpa.deinit();
     const alloc = gpa.allocator();
 
+    const SampleType = f32;
+
+    // describe the wav data
+    const sample_rate = 44100;
+    const num_channels = 1;
+    const duration_seconds = 10;
+    const nsamples = (
+        duration_seconds * sample_rate * num_channels
+    );
+
     var file = try std.fs.cwd().createFile("givemeasine.wav", .{});
     defer file.close();
 
-    const sample_rate: usize = 44100;
-    const num_channels: usize = 1;
-    
-    var data = try alloc.alloc(f32, 10 * sample_rate);
-    defer alloc.free(data);
+    // generate the samples
+    const sample_buffer = try alloc.alloc(SampleType, nsamples);
+    defer alloc.free(sample_buffer);
 
-    generateSine(@intToFloat(f32, sample_rate), data);
+    wav.generate_sine(
+        SampleType,
+        @floatFromInt(sample_rate),
+        sample_buffer,
+    );
 
-    // Write out samples as 16-bit PCM int.
-    var encoder = try wav.encoder(i16, file.writer(), file.seekableStream(), sample_rate, num_channels);
-    try encoder.write(f32, data);
-    try encoder.finalize(); // Don't forget to finalize after you're done writing.
-}
+    var buf:[1024]u8 = undefined;
+    var f_writer = file.writer(&buf);
 
-/// Naive sine with pitch 440Hz.
-fn generateSine(sample_rate: f32, data: []f32) void {
-    const radians_per_sec: f32 = 440.0 * 2.0 * std.math.pi;
-    var i: usize = 0;
-    while (i < data.len) : (i += 1) {
-        data[i] = 0.5 * std.math.sin(@intToFloat(f32, i) * radians_per_sec / sample_rate);
-    }
+    // Encode samples as 16-bit PCM int.
+    var encoder = try wav.Encoder(i16).init(
+        sample_rate,
+        num_channels,
+    );
+    // still need to write the header first, so that the offset is correct
+    try encoder.write_header(&f_writer.interface, 0);
+    // can call write_samples however many times you need to
+    try encoder.write_samples(&f_writer.interface, SampleType, sample_buffer);
+    try f_writer.interface.flush();
+
+    // the header can be re-written later if the number of samples isn't
+    // known before hand
+    try f_writer.seekTo(0);
+    try encoder.write_header(&f_writer.interface, nsamples);
+    try f_writer.interface.flush();
 }
 ```
 
