@@ -20,9 +20,11 @@ pub fn build(
         "Check if everything compiles",
     );
 
+    const module_name = "wav";
+
     // Make module available as dependency.
     const mod_wav = b.addModule(
-        "wav",
+        module_name,
         .{
             .root_source_file = b.path("src/wav.zig"),
             .target = target,
@@ -42,6 +44,19 @@ pub fn build(
             .filters = &.{ test_filter },
         },
     );
+    const install_docs = b.addInstallDirectory(
+        .{
+            .source_dir = test_wav.getEmittedDocs(),
+            .install_dir = .prefix,
+            .install_subdir = "docs/" ++ module_name,
+        },
+    );
+    const docs_step = b.step(
+        "docs",
+        "build the documentation for the entire library",
+    );
+    docs_step.dependOn(&install_docs.step);
+
     // install test binary for console debugging
     const install_test_bin = b.addInstallArtifact(
         test_wav, 
