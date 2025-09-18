@@ -33,7 +33,9 @@ Add to your `build.zig`:
     my_module.addImport("wav_io", wav_dep);
 ```
 
-See the unit tests for example code.
+See the unit tests and [src/demo.zig](src/demo.zig) for more examples.  To run
+the demo program, use `zig build run`.  This will generate and read a file
+named "sine.wav".
 
 ### Decoding
 
@@ -44,26 +46,50 @@ const wav_io = @import("wav_io");
 pub fn main(
 ) !void 
 {
-    var file = try std.fs.cwd().openFile("boom.wav", .{});
+    // open the file
+    var file = try std.fs.cwd().openFile("sine.wav", .{});
     defer file.close();
 
+    // build the reader
     var rbuf:[1024]u8 = undefined;
     var f_reader = file.reader(&rbuf);
 
+    // build the decoder
     var wav_decoder = try wav_io.Decoder.init(&f_reader.interface);
 
+    // read the data into this buffer -- artificially small for demonstration
+    // purposes. Can be bigger or even can be alloced to fit all samples in one
+    // go.
     var data: [64]f32 = undefined;
+
+    var sample_count: usize = 0;
+
     while (true) 
     {
         // Read samples as f32. Channels are interleaved.
-        const samples_read = try wav_decoder.read_samples(f32, &data);
+        const samples_read = try wav_decoder.read_samples(
+            &f_reader.interface,
+            f32,
+            &data,
+        );
 
         // < ------ Do something with samples in data. ------ >
+        sample_count += samples_read;
 
         if (samples_read < data.len) {
             break;
         }
     }
+
+    // verify that data was written
+    try std.testing.expectEqual(
+        wav_decoder.data_total_samples,
+        sample_count,
+    );
+    try std.testing.expectEqual(
+        0,
+        wav_decoder.remaining_samples(),
+    );
 }
 ```
 
@@ -105,26 +131,28 @@ pub fn main(
     );
 
     // open a file handle for writing
-    const tmpdir = std.testing.tmpDir(.{});
-    var file = try tmpdir.dir.createFile(
-        "givemeasine.wav",
-        .{},
+    var file = try std.fs.cwd().createFile(
+        FILENAME,
+        .{}
     );
     defer file.close();
 
+    // make a writer on that file
     var buf:[1024]u8 = undefined;
     var f_writer = file.writer(&buf);
 
     // encode and write to the f_writer.interface
     try wav_io.write_wav(
         &f_writer.interface,
-        // encoded format
-        .i16,
+        // encoded format to be written -- not the same as the samples that
+        // were generated.  write_wav will convert the samples from the format
+        // of the sample_buffer to this before passing them to the writer.
+        .i24,
         sample_rate,
         num_channels,
-        // sample buffer format
+        // in-memory sample buffer format
         f32,
-        sample_buffer,
+        samples_to_encode,
     );
 
     try f_writer.interface.flush();
@@ -170,20 +198,35 @@ pub fn main(
         sample_buffer,
     );
 
+    // open a file handle for writing
+    var file = try std.fs.cwd().createFile(
+        "sine.wav",
+        .{}
+    );
+    defer file.close();
+
+    // make a writer on that file
     var buf:[1024]u8 = undefined;
     var f_writer = file.writer(&buf);
 
-    // Encode samples as 16-bit PCM int.
-    var encoder = try wav_io.Encoder(i16).init(
+    // encode and write to the f_writer.interface
+    var encoder = try wav_io.Encoder(i24).init(
         sample_rate,
         num_channels,
     );
-    // still need to write the header first, so that the offset is correct
-    try encoder.write_header(&f_writer.interface, 0);
-    // can call write_samples however many times you need to
-    try encoder.write_samples(&f_writer.interface, SampleType, sample_buffer);
-    try f_writer.interface.flush();
 
+    try encoder.write_header(
+        &f_writer.interface,
+        samples_to_encode.len,
+    );
+
+    try encoder.write_samples(
+        &f_writer.interface,
+        SampleType,
+        samples_to_encode,
+    );
+
+    try f_writer.interface.flush();
     // the header can be re-written later if the number of samples isn't
     // known before hand
     try f_writer.seekTo(0);

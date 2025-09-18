@@ -49,7 +49,6 @@ pub fn example_write_encoder(
     num_channels: usize,
 ) !void 
 {
-
     // open a file handle for writing
     var file = try std.fs.cwd().createFile(
         FILENAME,
