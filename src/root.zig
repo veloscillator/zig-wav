@@ -1459,7 +1459,7 @@ test "open and read each audio file"
     }
 }
 
-test "write_wav test"
+test "write_wav / read_wav test"
 {
     // for testsing
     const alloc = std.testing.allocator;
@@ -1486,21 +1486,72 @@ test "write_wav test"
     );
     // open a file handle for writing
     const tmpdir = std.testing.tmpDir(.{});
-    var file = try tmpdir.dir.createFile(
-        "givemeasine.wav",
-        .{},
-    );
-    defer file.close();
 
-    var buf:[1024]u8 = undefined;
-    var f_writer = file.writer(&buf);
+    // write test
+    {
+        var file = try tmpdir.dir.createFile(
+            "givemeasine.wav",
+            .{},
+        );
+        defer file.close();
 
-    try write_wav(
-        &f_writer.interface,
-        .i16,
-        sample_rate,
-        num_channels,
-        f32,
-        sample_buffer,
+        var buf:[1024]u8 = undefined;
+        var f_writer = file.writer(&buf);
+
+        try write_wav(
+            &f_writer.interface,
+            .i16,
+            sample_rate,
+            num_channels,
+            f32,
+            sample_buffer,
+        );
+    }
+
+    // read_wav test
+    {
+        var file = try tmpdir.dir.openFile(
+            "givemeasine.wav",
+            .{},
+        );
+        defer file.close();
+
+        var buf:[1024]u8 = undefined;
+        var reader = file.reader(&buf);
+
+        var decoded_sample_buffer:[nsamples]SampleType = undefined;
+
+        const read_samples = try read_wav(
+            &reader.interface,
+            SampleType,
+            &decoded_sample_buffer,
+        );
+
+        try std.testing.expectEqual(nsamples, read_samples);
+        try std.testing.expectEqualSlices(
+            SampleType,
+            sample_buffer,
+            &decoded_sample_buffer,
+        );
+    }
+}
+
+/// Intended as a simple entry point for a basic use case where the entire contents
+/// of the reader is to be decoded and converted into the `decoded_buffer`.
+///
+/// Will create a Decoder and use it to fill `decoded_buffer`.
+pub fn read_wav(
+    reader: *std.Io.Reader,
+    /// Type to decode samples into.
+    comptime DecodedType: type,
+    decoded_buffer: []DecodedType,
+) !usize
+{
+    var dec = try Decoder.init(reader);
+
+    return try dec.read_samples(
+        reader,
+        DecodedType,
+        decoded_buffer,
     );
 }
