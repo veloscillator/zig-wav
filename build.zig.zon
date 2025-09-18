@@ -1,5 +1,14 @@
 .{
-    .name = "zig-soundio",
+    .name = .zig_wav,
     .version = "0.1.0",
+    .fingerprint = 0xd6cd4a1a49e26545,
+    .minimum_zig_version = "0.15.0",
     .dependencies = .{},
+    .paths = .{
+        "src",
+        "README.md",
+        "LICENSE",
+        "build.zig",
+        "build.zig.zon",
+    },
 }
