@@ -49,6 +49,48 @@ pub fn build(
     test_step.dependOn(&install_test_bin.step);
     test_step.dependOn(&run_test_mod.step);
 
+    // for zls -- "check" step
+    const check_step = check: {
+        const check_step = b.step(
+            "check",
+            "Check if everything compiles",
+        );
+        check_step.dependOn(test_step);
+
+        break :check check_step;
+    };
+
+    // demo
+    {
+        const demo = b.addExecutable(
+            .{
+                .name = "demo_wav_io",
+                .root_module = b.createModule(
+                    .{
+                        .root_source_file = b.path("src/demo.zig"),
+                        .target = target,
+                        .optimize = optimize,
+                        .imports = &.{
+                            .{ 
+                                .name = "wav_io",
+                                .module = mod_root, 
+                            },
+                        },
+                    },
+                ),
+            },
+        );
+
+        b.installArtifact(demo);
+        const run_step = b.step(
+            "run",
+            "Run the demo program",
+        );
+        const run_cmd = b.addRunArtifact(demo);
+        run_step.dependOn(&run_cmd.step);
+        check_step.dependOn(&demo.step);
+    }
+
     // docs
     {
         const install_docs = b.addInstallDirectory(
@@ -63,14 +105,5 @@ pub fn build(
             "build the documentation for the entire library",
         );
         docs_step.dependOn(&install_docs.step);
-    }
-
-    // for zls -- "check" step
-    {
-        const check_step = b.step(
-            "check",
-            "Check if everything compiles",
-        );
-        check_step.dependOn(test_step);
     }
 }

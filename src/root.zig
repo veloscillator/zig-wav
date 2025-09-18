@@ -188,7 +188,7 @@ pub const Decoder = struct {
 
     /// Create a Decoder object by reading the header block.  After calling
     /// this, Decoder should be ready to have `Decoder.read_samples` called.
-    fn init(
+    pub fn init(
         reader: *std.Io.Reader,
     ) DecoderError!Decoder 
     {
@@ -280,7 +280,7 @@ pub const Decoder = struct {
             } 
             else 
             {
-                std.log.info("Skipping chunk: {s}\n", .{chunk_id});
+                std.log.debug("Skipping chunk: {s}\n", .{chunk_id});
                 try reader.discardAll(next_chunk_size_bytes);
                 bytes_read += next_chunk_size_bytes;
             }
@@ -293,17 +293,6 @@ pub const Decoder = struct {
         }
 
         const fmt = maybe_fmt.?;
-
-        std.log.info(
-            "{}(bits={}) sample_rate={} channels={} size=0x{x}",
-            .{
-                fmt.code,
-                fmt.bits_per_sample,
-                fmt.sample_rate,
-                fmt.channels,
-                total_size,
-            },
-        );
 
         const data_start = bytes_read;
         if (data_start + data_size_bytes > total_size) {

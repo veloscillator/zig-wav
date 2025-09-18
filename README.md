@@ -1,39 +1,36 @@
-# zig-wav
+# zig-wav-io
 
-Simple, efficient wav decoding + encoding in Zig.
-
-![CI](https://github.com/veloscillator/zig-wav/actions/workflows/build.yml/badge.svg)
-
+Simple wav decoding + encoding in Zig.  Originally a fork of the
+[Zig-wav](https://github.com/veloscillator/zig-wav) library.
 
 ## Features
 
-- Read and write wav files.
+- Using the post-writergate Reader/Writer interface, decode/encode wav data.
+- Simple interface.
 - Convert samples to desired type while reading to avoid extra steps.
-- Focus on performance and flexibility.
 - Fail gracefully on bad input.
-
 
 ## Usage
 
-This fork of `zig-wav` requires zig 0.15.1.
+Requires zig 0.15.1.
 
-Add `zig-wav` to your `build.zig.zon`:
+Add `zig-wav-io` to your `build.zig.zon`:
 ```bash
-zig fetch --save "git+https://github.com/ssteinbach/zig-wav.git"
+zig fetch --save "git+https://github.com/ssteinbach/zig-wav-io.git"
 ```
 
 Add to your `build.zig`:
 ```zig
     const wav_dep = b.dependency(
-        "zig_wav",
+        "wav_io",
         .{
             .target = options.target,
             .optimize = options.optimize,
         },
-    ).module("wav");
+    ).module("wav_io");
 
     // ... to expose the import to the module
-    my_module.addImport("wav", wav_dep);
+    my_module.addImport("wav_io", wav_dep);
 ```
 
 See the unit tests for example code.
@@ -42,7 +39,7 @@ See the unit tests for example code.
 
 ```zig
 const std = @import("std");
-const wav = @import("wav");
+const wav_io = @import("wav_io");
 
 pub fn main(
 ) !void 
@@ -53,7 +50,7 @@ pub fn main(
     var rbuf:[1024]u8 = undefined;
     var f_reader = file.reader(&rbuf);
 
-    var wav_decoder = try wav.Decoder.init(&f_reader.interface);
+    var wav_decoder = try wav_io.Decoder.init(&f_reader.interface);
 
     var data: [64]f32 = undefined;
     while (true) 
@@ -82,7 +79,7 @@ serialize a sample buffer directly to a writer.
 
 ```zig
 const std = @import("std");
-const wav = @import("wav");
+const wav_io = @import("wav_io");
 
 /// Generate mono wav file that plays 10 second sine wave.
 pub fn main(
@@ -101,7 +98,7 @@ pub fn main(
     // generate the samples
     const sample_buffer:[nsamples]SampleType;
 
-    wav.generate_sine(
+    wav_io.generate_sine(
         SampleType,
         @floatFromInt(sample_rate),
         sample_buffer,
@@ -119,7 +116,7 @@ pub fn main(
     var f_writer = file.writer(&buf);
 
     // encode and write to the f_writer.interface
-    try wav.write_wav(
+    try wav_io.write_wav(
         &f_writer.interface,
         // encoded format
         .i16,
@@ -140,7 +137,7 @@ Alternatively, you can use the Encoder struct to serialize samples.
 
 ```zig
 const std = @import("std");
-const wav = @import("wav");
+const wav_io = @import("wav_io");
 
 /// Generate mono wav file that plays 10 second sine wave.
 pub fn main(
@@ -167,7 +164,7 @@ pub fn main(
     const sample_buffer = try alloc.alloc(SampleType, nsamples);
     defer alloc.free(sample_buffer);
 
-    wav.generate_sine(
+    wav_io.generate_sine(
         SampleType,
         @floatFromInt(sample_rate),
         sample_buffer,
@@ -177,7 +174,7 @@ pub fn main(
     var f_writer = file.writer(&buf);
 
     // Encode samples as 16-bit PCM int.
-    var encoder = try wav.Encoder(i16).init(
+    var encoder = try wav_io.Encoder(i16).init(
         sample_rate,
         num_channels,
     );
@@ -198,13 +195,11 @@ pub fn main(
 
 ## Demo
 
-See `zig-soundio` for a playable demo (currently Window/macOS only):
-```bash
-git clone --recurse https://github.com/veloscillator/zig-soundio.git
-cd zig-soundio
-zig build demo-wav -- path/to/file.wav
-```
+Example program that creates a 3 second 440 pitch sine wave file.
 
+```
+zig build run -- example_out.wav
+```
 
 ## Future Work
 
